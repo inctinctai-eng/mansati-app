@@ -37,7 +37,7 @@ create table if not exists answers(id integer primary key,user int,lesson int,an
 create table if not exists plans(id integer primary key,grade int,title text,price int);
 create table if not exists plan_lessons(plan int,lesson int,primary key(plan,lesson));
 create table if not exists perms(user int primary key,p text);
-create table if not exists exams(lesson int primary key,pass int,q text);
+create table if not exists exams(lesson int primary key,pass int,q text,src text);
 create table if not exists attempts(id integer primary key,user int,lesson int,pct int,created_at int,pending int default 0,mcq int default 0,essay_total int default 0,total_marks int default 0);
 create table if not exists essays(id integer primary key,attempt int,user int,lesson int,qindex int,text text,mark int,note text,created_at int,graded_at int);
 create table if not exists parent_reports(id integer primary key,student int,kind text,message text,sent_at int,sent_by int,created_at int);
@@ -61,6 +61,9 @@ def init():
                           ('essay_total', 'integer default 0'), ('total_marks', 'integer default 0')):
             if name not in cols:
                 c.execute('alter table attempts add column %s %s' % (name, ddl))
+        ecols = {r['name'] for r in c.execute('pragma table_info(exams)')}
+        if 'src' not in ecols:
+            c.execute('alter table exams add column src text')
         ucols = {r['name'] for r in c.execute('pragma table_info(users)')}
         if 'created_at' not in ucols:
             c.execute('alter table users add column created_at integer')
@@ -202,6 +205,27 @@ def lessons_for(c, u):
         out.append(l)
     return out
 
+def exam_text(src, qjson):
+    """نص المحرر: النص الأصلي لو موجود، وإلا نعيد بناءه من الأسئلة المحفوظة."""
+    if src:
+        return src
+    try:
+        items = json.loads(qjson or '[]')
+    except Exception:
+        return ''
+    out = []
+    for it in items:
+        opts = it.get('o') or []
+        if not opts:
+            out.append(it.get('t', ''))
+        else:
+            lines = [it.get('t', '')]
+            ai = it.get('a', 0)
+            for i, o in enumerate(opts):
+                lines.append(('*' if i == ai else '') + o)
+            out.append('\n'.join(lines))
+    return '\n\n'.join(out)
+
 def board(c, grade):
     return [dict(r) for r in c.execute("""
       select u.id,u.name,sum(b) as points from
@@ -319,7 +343,7 @@ def api(c, path, d, u, ip=''):
                 st['report'] = '\n'.join(lines if len(lines) > 1 else lines + ['لسه ماحلش أي امتحان أو واجب'])
                 st['stuck'] = [{'id': x['lesson'], 'title': x['title']} for x in sc if x['pass'] and x['tries'] >= 3 and (x['best'] or 0) < x['pass']]
             out['board'] = {g: [{'name': r['name'], 'points': r['points']} for r in board(c, g)[:10]] for g in (1, 2, 3)}
-            out['exam_info'] = {r['lesson']: {'pass': r['pass'], 'q': len(parse_exam(r['q'] or '')), 'text': (r['q'] or '')[:4000]} for r in c.execute('select lesson,pass,q from exams')}
+            out['exam_info'] = {r['lesson']: {'pass': r['pass'], 'q': len(parse_exam(r['q'] or '')), 'text': exam_text(r['src'], r['q'])[:4000]} for r in c.execute('select lesson,pass,q,src from exams')}
             out['codes'] = [dict(r) for r in c.execute("""
                 select cd.code, cd.lesson, cd.used_at, coalesce(l.title,n.title) title, u.name used_name, u.phone used_phone
                 from codes cd left join lessons l on l.id=cd.lesson left join plans n on n.id=-cd.lesson
@@ -493,7 +517,7 @@ def api(c, path, d, u, ip=''):
     if path == 'exam':
         need(c.execute('select 1 from lessons where id=?', (num('lesson'),)).fetchone() and 1 <= num('pass') <= 100, 'درجة النجاح من 1 إلى 100')
         q = parse_exam(s('text'))
-        c.execute('insert or replace into exams values(?,?,?)', (num('lesson'), num('pass'), json.dumps(q, ensure_ascii=False)))
+        c.execute('insert or replace into exams(lesson,pass,q,src) values(?,?,?,?)', (num('lesson'), num('pass'), json.dumps(q, ensure_ascii=False), s('text')[:8000]))
         audit(c, u, 'exam.set', num('lesson'), '%d سؤال' % len(q))
         return {}
 
