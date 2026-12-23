@@ -155,9 +155,22 @@ async function loadItem() {
       </div>`).join("") || '<div class="empty">مفيش أسئلة في الواجب</div>'}
       <div class="row" style="gap:8px"><button class="btn btn-primary" onclick="markDone(${it.id})">${it.done ? "خلصت ✓" : "خلصت الواجب"}</button>
       <a class="btn btn-outline" href="#/lessons">رجوع للحصة</a></div></div>`;
-    } else {
+    } else if (it.blocked_by) {
+      inner = `<div class="col" style="gap:10px"><div class="empty">لازم تجاوب على «${esc(it.blocked_by)}» صح الأول.</div>
+        <a class="btn btn-outline" href="#/lessons">رجوع للحصة</a></div>`;
+    } else if (it.reveal) {
       inner = `<div class="col" style="gap:10px">
         <div class="muted small">${it.questions.length} سؤال${it.score != null ? " • نتيجتك السابقة: " + it.score + "%" : ""}</div>
+        ${it.questions.map((q, qi) => `<div class="card col" style="gap:6px">
+          <div style="font-weight:600;white-space:pre-wrap">${qi + 1}. ${esc(q.t)}</div>
+          <div class="col" style="gap:4px">${(q.o || []).map((o, oi) => `<div class="small">${oi === q.c ? "✅ " : "• "}${esc(o)}</div>`).join("")}</div>
+          ${q.e ? `<div class="small muted" style="white-space:pre-wrap">${esc(q.e)}</div>` : ""}
+        </div>`).join("")}
+        <div class="err">خلصت محاولاتك — شوف جزء الشرح تاني عشان السؤال يرجع لك من جديد</div>
+        <a class="btn btn-outline" href="#/lessons">رجوع للحصة</a></div>`;
+    } else {
+      inner = `<div class="col" style="gap:10px">
+        <div class="muted small">${it.questions.length} سؤال${it.score != null ? " • نتيجتك السابقة: " + it.score + "%" : ""}${it.left != null ? " • فاضل لك " + it.left + " محاولة" : ""}</div>
         <div id="quizBox" class="col" style="gap:10px">${it.questions.map((q, qi) => `<div class="card col" style="gap:6px">
           <div style="font-weight:600;white-space:pre-wrap">${qi + 1}. ${esc(q.t)}</div>
           <div class="col" style="gap:4px">${(q.o || []).map((o, oi) => `<label class="row small" style="gap:6px"><input type="radio" name="q${qi}" value="${oi}"> ${esc(o)}</label>`).join("")}</div>
@@ -195,7 +208,8 @@ window.submitQuiz = async (id, n) => {
     const r = await call("item_submit", { item: id, answers });
     document.getElementById("quizOut").innerHTML = `<div class="card col" style="gap:8px">
       <h3>نتيجتك: ${r.pct}%</h3>
-      ${(r.details || []).map((d, i) => `<div class="small" style="white-space:pre-wrap">${i + 1}. ${d.ok ? "✅" : "❌"} ${esc(d.q)}${d.ok ? "" : `<br><span class="muted">الصح: ${esc(d.right)}</span>`}</div>`).join("")}
+      ${(r.details || []).map((d, i) => `<div class="small" style="white-space:pre-wrap">${i + 1}. ${d.ok ? "✅" : "❌"} ${esc(d.q)}${d.ok ? "" : `<br><span class="muted">الصح: ${esc(d.right)}</span>`}${d.e ? `<br><span class="muted">${esc(d.e)}</span>` : ""}</div>`).join("")}
+      ${r.passed ? "" : r.left > 0 ? `<div class="muted small">فاضل لك ${r.left} محاولة</div>` : `<div class="err">خلصت محاولاتك — شوف جزء الشرح تاني عشان السؤال يرجع لك من جديد</div>`}
       <div class="row" style="gap:8px"><a class="btn btn-primary btn-sm" href="#/lessons">رجوع للحصة</a></div></div>`;
     await reload();
   } catch (e) { toast(e.message); }
@@ -252,7 +266,7 @@ async function loadReview() {
                 return `<div class="small" style="display:flex;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:10px;background:${bg};border:${bd}">
                   <span>${esc(o)}</span><span style="font-weight:700;color:${isRight ? "var(--success)" : isMine ? "var(--error)" : "inherit"}">${isRight ? "✓ الصح" : isMine ? "✗ اختيارك" : ""}</span></div>`;
               }).join("")}</div>
-               ${q.explain ? `<div class="small" style="white-space:pre-wrap;background:rgba(127,90,240,.08);border-radius:10px;padding:8px 10px">ليه؟ ${esc(q.explain)}</div>` : ""}`}
+               ${q.explain ? `<div class="small" style="white-space:pre-wrap;background:rgba(127,90,240,.08);border-radius:10px;padding:8px 10px">${esc(q.explain)}</div>` : ""}`}
         </div>`;
       }).join("")}
       <div class="row"><a class="btn btn-outline btn-sm" href="#/results">→ رجوع للنتائج</a></div>
@@ -274,7 +288,7 @@ async function loadMistakes() {
         ${m.type === "mcq"
           ? `<div class="small">إجابتك: <span style="color:var(--error)">${esc(m.mine || "مفيش")}</span></div>
              <div class="small">الصح: <span style="color:var(--success)">${esc(m.right)}</span></div>
-             ${m.explain ? `<div class="small muted" style="white-space:pre-wrap">ليه؟ ${esc(m.explain)}</div>` : ""}`
+             ${m.explain ? `<div class="small muted" style="white-space:pre-wrap">${esc(m.explain)}</div>` : ""}`
           : `<div class="small">إجابتك المقالية: <span class="muted">${esc((m.chosen || "").slice(0, 300))}</span></div>
              ${m.got !== undefined && m.got !== null ? `<div class="small">الدرجة: <span class="mono">${m.got}</span></div>` : ""}
              ${m.note ? `<div class="small muted">ملاحظة المدرس: ${esc(m.note)}</div>` : ""}`}
@@ -449,6 +463,23 @@ window.logout = async () => { try { await call("logout"); } catch {} H = null; t
 function itemsFor(lid) {
   return (H.lesson_items || []).filter((x) => Number(x.lesson) === Number(lid)).sort((a, b) => (a.sort || 0) - (b.sort || 0));
 }
+function itemsListHtml(lid) {
+  const its = itemsFor(lid);
+  if (!its.length) return "";
+  let locked = false;
+  const rows = its.map((it, i) => {
+    const isQuiz = ["quiz", "cumulative", "final"].includes(it.kind);
+    let badge = "";
+    if (locked) badge = '<span class="badge warn">مقفول</span>';
+    else if (it.done) badge = '<span class="badge ok">خلصته</span>';
+    else if (it.score != null) badge = `<span class="badge warn">${it.score}%</span>`;
+    if (!locked && isQuiz && it.lock && !it.done) locked = true;
+    return `<a class="item" href="#/item/${it.id}" style="text-decoration:none;color:inherit">
+      <span class="badge">${i + 1}</span><span class="grow"><strong>${esc(it.title)}</strong><div class="muted small">${esc(ITEM_LABEL[it.kind] || "")}${it.minutes ? " • " + it.minutes + " دقيقة" : ""}</div></span>
+      ${badge}</a>`;
+  }).join("");
+  return `<div class="card col" style="gap:8px"><h3>محتوى المحاضرة</h3><div class="col" style="gap:6px">${rows}</div></div>`;
+}
 function player(l) {
   const src = (l.video || "").replace("watch?v=", "embed/");
   return `<div class="player"><iframe src="${esc(src)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"></iframe>
@@ -525,11 +556,7 @@ function studentView(hash) {
     return studentShell(`<div class="col">
       <div class="row between wrap"><h1>${esc(l.title)}</h1><a class="btn btn-outline btn-sm" href="#/lessons">→ رجوع</a></div>
       <div id="openBox" data-lesson="${l.id}"></div>
-      ${itemsFor(l.id).length ? `<div class="card col" style="gap:8px"><h3>محتوى المحاضرة</h3>
-        <div class="col" style="gap:6px">${itemsFor(l.id).map((it, i) => `<a class="item" href="#/item/${it.id}" style="text-decoration:none;color:inherit">
-          <span class="badge">${i + 1}</span><span class="grow"><strong>${esc(it.title)}</strong><div class="muted small">${esc(ITEM_LABEL[it.kind] || "")}${it.minutes ? " • " + it.minutes + " دقيقة" : ""}</div></span>
-          ${it.done ? '<span class="badge ok">خلصته</span>' : (it.score != null ? `<span class="badge warn">${it.score}%</span>` : "")}
-        </a>`).join("")}</div></div>` : player(l)}
+      ${itemsFor(l.id).length ? itemsListHtml(l.id) : player(l)}
       <div class="card col"><h3>مرفقات الحصة</h3>
         ${l.pdf ? `<div class="item"><span class="grow">ملزمة الحصة (PDF)</span><button class="btn btn-outline btn-sm" onclick="getPdf(${l.id})">تحميل</button></div>` : `<p class="muted small">مفيش مرفقات على الحصة دي.</p>`}
         ${hw}
@@ -667,11 +694,7 @@ function studentView(hash) {
     return studentShell(`<div class="col">
       <div class="row between wrap"><h1>${esc(l.title)}</h1><a class="btn btn-outline btn-sm" href="#/lessons">→ رجوع</a></div>
       <div id="openBox" data-lesson="${l.id}"></div>
-      ${itemsFor(l.id).length ? `<div class="card col" style="gap:8px"><h3>محتوى المحاضرة</h3>
-        <div class="col" style="gap:6px">${itemsFor(l.id).map((it, i) => `<a class="item" href="#/item/${it.id}" style="text-decoration:none;color:inherit">
-          <span class="badge">${i + 1}</span><span class="grow"><strong>${esc(it.title)}</strong><div class="muted small">${esc(ITEM_LABEL[it.kind] || "")}${it.minutes ? " • " + it.minutes + " دقيقة" : ""}</div></span>
-          ${it.done ? '<span class="badge ok">خلصته</span>' : (it.score != null ? `<span class="badge warn">${it.score}%</span>` : "")}
-        </a>`).join("")}</div></div>` : player(l)}
+      ${itemsFor(l.id).length ? itemsListHtml(l.id) : player(l)}
       <div class="card col"><h3>مرفقات الحصة</h3>
         ${l.pdf ? `<div class="item"><span class="grow">ملزمة الحصة (PDF)</span><button class="btn btn-outline btn-sm" onclick="getPdf(${l.id})">تحميل</button></div>` : `<p class="muted small">مفيش مرفقات على الحصة دي.</p>`}
         ${hw}
@@ -1054,7 +1077,8 @@ function itemsTab() {
       <label class="field"><span>العنوان</span><input class="input" id="it_title" value="${esc(ed.title || "")}" placeholder="مثال: جزء الشرح (١)"></label>
       <label class="field"><span>فيديو (يوتيوب أو لينك mp4) — للشرح والحل</span><input class="input mono" id="it_video" value="${esc(ed.video || "")}"></label>
       <label class="field"><span>المدة التقريبية بالدقايق</span><input class="input mono" id="it_min" type="number" value="${ed.minutes || 0}"></label>
-      <label class="field"><span>أسئلة الاختبار (سطر للسؤال + اختيارات، الصح بنجمة، سطر فاضي بين الأسئلة) — للاختبارات بس</span><textarea class="input" id="it_q" rows="5">${esc(ed.q_text || "")}</textarea></label>
+      <label class="field"><span>عدد المحاولات في الاختبار</span><input class="input mono" id="it_tries" type="number" min="1" max="10" value="${ed.tries || 3}"></label>
+      <label class="field"><span>أسئلة الاختبار (سطر للسؤال + اختيارات، الصح بنجمة، وسطر «شرح: …» للتفسير، سطر فاضي بين الأسئلة) — للاختبارات بس</span><textarea class="input" id="it_q" rows="5">${esc(ed.q_text || "")}</textarea></label>
       <label class="row small" style="gap:6px"><input type="checkbox" id="it_lock" ${ed.lock ? "checked" : ""}> لازم يجاوب صح عشان يكمّل (لو مقفولش: يشوف الصح ويكمّل)</label>
       <div class="row" style="gap:8px"><button class="btn btn-primary" onclick="saveItem()">${ed.id ? "حفظ التعديل" : "إضافة"}</button>
       ${ed.id ? '<button class="btn btn-outline" onclick="cancelItem()">إلغاء</button>' : ""}</div>
@@ -1066,15 +1090,15 @@ window.editItem = (id) => {
   const it = (H.lesson_items || []).find((x) => x.id === id);
   if (!it) return;
   let qText = "";
-  try { qText = (JSON.parse(it.q || "[]") || []).map((x) => (x.t || "") + "\n" + (x.o || []).map((o, i) => (i === x.c ? "*" : "") + o).join("\n")).join("\n\n"); } catch { qText = ""; }
-  window.EDIT_ITEM = { id: it.id, kind: it.kind, title: it.title, video: it.video, minutes: it.minutes, lock: it.lock, q_text: qText };
+  try { qText = (JSON.parse(it.q || "[]") || []).map((x) => (x.t || "") + "\n" + (x.o || []).map((o, i) => (i === x.c ? "*" : "") + o).join("\n") + (x.e ? "\nشرح: " + x.e : "")).join("\n\n"); } catch { qText = ""; }
+  window.EDIT_ITEM = { id: it.id, kind: it.kind, title: it.title, video: it.video, minutes: it.minutes, lock: it.lock, q_text: qText, tries: it.tries || 3 };
   render();
 };
 window.cancelItem = () => { window.EDIT_ITEM = null; render(); };
 window.saveItem = async () => {
   const ed = window.EDIT_ITEM || {};
   const body = { lesson: window.ITEM_LESSON, kind: $("#it_kind").value, title: $("#it_title").value,
-    video: $("#it_video").value, minutes: Number($("#it_min").value || 0), q: $("#it_q").value, lock: $("#it_lock").checked };
+    video: $("#it_video").value, minutes: Number($("#it_min").value || 0), q: $("#it_q").value, lock: $("#it_lock").checked, tries: Number($("#it_tries").value || 3) };
   if (ed.id) body.id = ed.id;
   try { await call("item_save", body); window.EDIT_ITEM = null; toast("تم الحفظ"); await reload(); }
   catch (e) { $("#itmsg").innerHTML = '<div class="err">' + esc(e.message) + "</div>"; }

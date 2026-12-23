@@ -47,9 +47,9 @@ create table if not exists threads(id integer primary key,user int unique,create
 create table if not exists messages(id integer primary key,thread int,sender int,role text,body text,reply_to int,created_at int);
 create table if not exists message_imgs(id integer primary key,message int,path text);
 create table if not exists lesson_opens(user int, lesson int, n int default 0, last_at int, primary key(user,lesson));
-create table if not exists lesson_items(id integer primary key,lesson int,kind text,title text,video text,minutes int default 0,q text,lock int default 0,sort int default 0,created_at int);
+create table if not exists lesson_items(id integer primary key,lesson int,kind text,title text,video text,minutes int default 0,q text,lock int default 0,sort int default 0,created_at int,tries int default 3);
 create table if not exists item_hw(id integer primary key,item int,title text,video text,sort int default 0);
-create table if not exists item_progress(id integer primary key,user int,item int,lesson int,done int default 0,score int,at int,unique(user,item));
+create table if not exists item_progress(id integer primary key,user int,item int,lesson int,done int default 0,score int,at int,tries int default 0,unique(user,item));
 create table if not exists perms(user int primary key,p text);
 create table if not exists exams(lesson int primary key,pass int,q text,src text,minutes int default 0,title text);
 create table if not exists attempts(id integer primary key,user int,lesson int,pct int,created_at int,pending int default 0,mcq int default 0,essay_total int default 0,total_marks int default 0);
@@ -174,6 +174,12 @@ def init():
         kcols = {r['name'] for r in c.execute('pragma table_info(codes)')}
         if 'course' not in kcols:
             c.execute('alter table codes add column course integer')
+        icols = {r['name'] for r in c.execute('pragma table_info(lesson_items)')}
+        if 'tries' not in icols:
+            c.execute('alter table lesson_items add column tries integer default 3')
+        pcols2 = {r['name'] for r in c.execute('pragma table_info(item_progress)')}
+        if 'tries' not in pcols2:
+            c.execute('alter table item_progress add column tries integer default 0')
         sync_courses(c)
         seed_contacts(c)
         if not c.execute('select 1 from secret where k=?', ('nid_key',)).fetchone():
@@ -284,11 +290,18 @@ def parse_exam(text):
             need(len(lines[0]) >= 5, 'السؤال المقالي قصير')
             qs.append({'t': lines[0], 'type': 'essay', 'p': 4})
             continue
+        exp = ' '.join(x.split(':', 1)[1].strip() for x in lines if x.startswith('شرح:'))
+        lines = [x for x in lines if not x.startswith('شرح:')]
+        need(lines, 'سؤال فاضي')
+        if len(lines) == 1:
+            need(len(lines[0]) >= 5, 'السؤال المقالي قصير')
+            qs.append({'t': lines[0], 'type': 'essay', 'p': 4})
+            continue
         t, *o = lines
         right = [i for i, x in enumerate(o) if x.startswith('*')]
         need(len(o) >= 2 and len(right) == 1, 'كل سؤال محتاج اختيارين على الأقل وإجابة واحدة بنجمة')
         need(len(o) <= 6, 'أقصى 6 اختيارات')
-        qs.append({'t': t, 'type': 'mcq', 'o': [x.lstrip('*').strip() for x in o], 'c': right[0], 'p': 1})
+        qs.append({'t': t, 'type': 'mcq', 'o': [x.lstrip('*').strip() for x in o], 'c': right[0], 'p': 1, 'e': exp[:2000]})
     need(0 < len(qs) <= 50, 'الامتحان فاضي أو طويل')
     return qs
 
@@ -522,7 +535,7 @@ def api(c, path, d, u, ip=''):
                 from threads t join users u on u.id=t.user order by t.last_at desc'''):
                 out['threads'].append(dict(t))
             out['chat_unread'] = sum(x['unread'] for x in out['threads'])
-            out['lesson_items'] = [dict(r) for r in c.execute('select id,lesson,kind,title,video,minutes,lock,sort,q from lesson_items order by lesson,sort,id')]
+            out['lesson_items'] = [dict(r) for r in c.execute('select id,lesson,kind,title,video,minutes,lock,sort,q,tries from lesson_items order by lesson,sort,id')]
             for it in out['lesson_items']:
                 it['hw'] = [dict(r) for r in c.execute('select id,title,video from item_hw where item=? order by sort,id', (it['id'],))]
             out['questions'] = [dict(r) for r in c.execute('''select q.*,u.name,u.phone,u.grade,coalesce(l.title,'') lesson
@@ -655,8 +668,8 @@ def api(c, path, d, u, ip=''):
             out['rank'] = next((n for n, r in enumerate(b, 1) if r['id'] == u['id']), None)
             out['booklets'] = [dict(r) for r in c.execute('select * from booklets where grade=?', (u['grade'],))]
             out['contacts'] = [dict(r) for r in c.execute("select id,grp,title,dsc,icon,url from contacts where hidden=0 and coalesce(url,'')<>'' order by grp,sort,id")]
-            items = [dict(r) for r in c.execute('select id,lesson,kind,title,video,minutes,lock,sort from lesson_items where lesson in (select id from lessons where grade=?) order by lesson,sort,id', (u['grade'],))]
-            prog = {r['item']: dict(r) for r in c.execute('select item,done,score,at from item_progress where user=?', (u['id'],))}
+            items = [dict(r) for r in c.execute('select id,lesson,kind,title,video,minutes,lock,sort,tries from lesson_items where lesson in (select id from lessons where grade=?) order by lesson,sort,id', (u['grade'],))]
+            prog = {r['item']: dict(r) for r in c.execute('select item,done,score,at,tries from item_progress where user=?', (u['id'],))}
             hws = {}
             for r in c.execute('select h.id,h.item,h.title,h.video from item_hw h join lesson_items i on i.id=h.item where i.lesson in (select id from lessons where grade=?) order by h.sort,h.id', (u['grade'],)):
                 hws.setdefault(r['item'], []).append(dict(r))
@@ -861,10 +874,27 @@ def api(c, path, d, u, ip=''):
         need(it, 'العنصر غير موجود')
         need(c.execute('select 1 from lessons where id=? and grade=?', (it['lesson'], u['grade'])).fetchone(), 'العنصر غير متاح')
         qs = json.loads(it['q'] or '[]')
-        p = c.execute('select done,score from item_progress where user=? and item=?', (u['id'], iid)).fetchone()
+        p = c.execute('select done,score,tries from item_progress where user=? and item=?', (u['id'], iid)).fetchone()
+        used = int((p['tries'] if p and p['tries'] else 0))
+        lim = int(it['tries'] or 3)
+        reveal = used >= lim
+        blocked_by = ''
+        for r in c.execute("select id,title from lesson_items where lesson=? and sort<? and kind in ('quiz','cumulative','final') and lock=1 order by sort", (it['lesson'], it['sort'])):
+            pr = c.execute('select done from item_progress where user=? and item=?', (u['id'], r['id'])).fetchone()
+            if not (pr and pr['done']):
+                blocked_by = r['title'] or 'السؤال اللي قبلها'
+                break
         hw = [dict(r) for r in c.execute('select id,title,video from item_hw where item=? order by sort,id', (iid,))]
+        qout = []
+        for x in qs:
+            y = {'t': x.get('t'), 'o': x.get('o') or []}
+            if reveal:
+                y['c'] = x.get('c', 0)
+                y['e'] = x.get('e', '')
+            qout.append(y)
         return {'id': it['id'], 'kind': it['kind'], 'title': it['title'], 'video': it['video'], 'minutes': it['minutes'],
-                'lock': bool(it['lock']), 'questions': [{'t': x.get('t'), 'o': x.get('o') or []} for x in qs],
+                'lock': bool(it['lock']), 'questions': qout, 'blocked_by': blocked_by,
+                'tries': lim, 'used': used, 'left': max(0, lim - used), 'reveal': reveal,
                 'hw': hw, 'done': bool(p['done']) if p else False, 'score': p['score'] if p else None}
 
     if path == 'item_done' and not staff:
@@ -874,6 +904,9 @@ def api(c, path, d, u, ip=''):
         need(c.execute('select 1 from lessons where id=? and grade=?', (it['lesson'], u['grade'])).fetchone(), 'العنصر غير متاح')
         c.execute('insert into item_progress(user,item,lesson,done,at) values(?,?,?,1,?) on conflict(user,item) do update set done=1,at=excluded.at',
                   (u['id'], iid, it['lesson'], int(time.time())))
+        if it['kind'] == 'video':
+            for r in c.execute("select id from lesson_items where lesson=? and sort>? and kind in ('quiz','cumulative','final')", (it['lesson'], it['sort'])):
+                c.execute('update item_progress set tries=0 where user=? and item=? and done=0', (u['id'], r['id']))
         return {}
 
     if path == 'item_submit' and not staff:
@@ -885,6 +918,10 @@ def api(c, path, d, u, ip=''):
         need(qs, 'العنصر مالوش أسئلة')
         ans = d.get('answers') or []
         need(isinstance(ans, list) and len(ans) == len(qs), 'الإجابات ناقصة')
+        prog = c.execute('select done,score,tries from item_progress where user=? and item=?', (u['id'], iid)).fetchone()
+        used = int((prog['tries'] if prog and prog['tries'] else 0))
+        lim = int(it['tries'] or 3)
+        need(used < lim, 'خلصت محاولاتك — شوف جزء الشرح تاني وبعدين جاوب')
         score = 0
         total = sum(int(x.get('p', 1)) for x in qs)
         details = []
@@ -894,9 +931,17 @@ def api(c, path, d, u, ip=''):
                 score += int(x.get('p', 1))
             details.append({'q': x.get('t'), 'right': (x.get('o') or [''])[x.get('c', 0)] if x.get('o') else '', 'ok': ok, 'pick': (x.get('o') or [''])[int(ans[i])] if str(ans[i]).isdigit() and int(ans[i]) < len(x.get('o') or []) else ''})
         pct = round(100 * score / total) if total else 0
-        c.execute('insert into item_progress(user,item,lesson,done,score,at) values(?,?,?,1,?,?) on conflict(user,item) do update set done=1,score=excluded.score,at=excluded.at',
-                  (u['id'], iid, it['lesson'], pct, int(time.time())))
-        return {'pct': pct, 'details': details, 'lock': bool(it['lock'])}
+        used += 1
+        reveal = used >= lim
+        passed = pct >= 100
+        done = 1 if (passed or not it['lock']) else 0
+        if reveal:
+            for i, x in enumerate(qs):
+                details[i]['e'] = x.get('e', '')
+        c.execute('insert into item_progress(user,item,lesson,done,score,at,tries) values(?,?,?,?,?,?,?) on conflict(user,item) do update set done=excluded.done,score=excluded.score,at=excluded.at,tries=excluded.tries',
+                  (u['id'], iid, it['lesson'], done, pct, int(time.time()), used))
+        return {'pct': pct, 'details': details, 'lock': bool(it['lock']), 'passed': passed,
+                'reveal': reveal, 'left': max(0, lim - used), 'used': used, 'tries': lim}
 
     if path == 'chat_get' and not staff:
         th = c.execute('select * from threads where user=?', (u['id'],)).fetchone()
@@ -1371,6 +1416,11 @@ def api(c, path, d, u, ip=''):
             minutes = max(0, min(600, int(str(d.get('minutes') or 0))))
         except Exception:
             minutes = 0
+        tries = 3
+        try:
+            tries = max(1, min(10, int(str(d.get('tries') or 3))))
+        except Exception:
+            tries = 3
         q = s('q')
         if kind in ('quiz', 'cumulative', 'final') and q:
             qs = parse_exam(q)
@@ -1384,12 +1434,12 @@ def api(c, path, d, u, ip=''):
         if iid:
             row = c.execute('select * from lesson_items where id=?', (iid,)).fetchone()
             need(row, 'العنصر غير موجود')
-            c.execute('update lesson_items set kind=?,title=?,video=?,minutes=?,q=?,lock=? where id=?',
-                      (kind, s('title')[:120], s('video')[:400], minutes, q[:8000], 1 if d.get('lock') else 0, iid))
+            c.execute('update lesson_items set kind=?,title=?,video=?,minutes=?,q=?,lock=?,tries=? where id=?',
+                      (kind, s('title')[:120], s('video')[:400], minutes, q[:8000], 1 if d.get('lock') else 0, tries, iid))
         else:
             nxt = c.execute('select coalesce(max(sort),0)+10 v from lesson_items where lesson=?', (lid,)).fetchone()['v']
-            cur = c.execute('insert into lesson_items(lesson,kind,title,video,minutes,q,lock,sort,created_at) values(?,?,?,?,?,?,?,?,?)',
-                            (lid, kind, s('title')[:120], s('video')[:400], minutes, q[:8000], 1 if d.get('lock') else 0, nxt, int(time.time())))
+            cur = c.execute('insert into lesson_items(lesson,kind,title,video,minutes,q,lock,sort,created_at,tries) values(?,?,?,?,?,?,?,?,?,?)',
+                            (lid, kind, s('title')[:120], s('video')[:400], minutes, q[:8000], 1 if d.get('lock') else 0, nxt, int(time.time()), tries))
             iid = cur.lastrowid
         audit(c, u, 'item.save', iid, '%s %s' % (kind, s('title')[:40]))
         return {'id': iid}
