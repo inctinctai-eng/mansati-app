@@ -495,7 +495,13 @@ def api(c, path, d, u, ip=''):
         c.execute('update essays set mark=?,note=?,graded_at=? where id=?', (num('mark'), s('note')[:300], int(time.time()), num('id')))
         left = c.execute('select count(*) n from essays where attempt=? and mark is null', (row['attempt_id'],)).fetchone()['n']
         if left == 0:
-            got = c.execute('select coalesce(sum(mark),0) v from essays where attempt=?', (row['attempt_id'],)).fetchone()['v']
+            # درجة المقالي نسبة من 100، بنحوّلها لدرجات السؤال
+            exam = c.execute('select q from exams where lesson=?', (row['lesson'],)).fetchone()
+            qs = json.loads(exam['q']) if exam else []
+            got = 0
+            for e in c.execute('select qindex,mark from essays where attempt=?', (row['attempt_id'],)).fetchall():
+                p = int(qs[e['qindex']].get('p', 4)) if e['qindex'] < len(qs) else 4
+                got += round((e['mark'] or 0) / 100 * p)
             tm = row['total_marks'] or 1
             pct = round(100 * (row['mcq'] + got) / tm)
             c.execute('update attempts set pct=?,pending=0,essay_total=? where id=?', (pct, got, row['attempt_id']))
