@@ -24,6 +24,11 @@ function filePick(id, accept) {
     <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('${id}').click()">اختار صورة</button>
     <span class="muted small" id="${id}_txt">مفيش صورة مختارة</span></div>`;
 }
+window.pickedImgs = (el) => {
+  const t = document.getElementById(el.id + "_txt");
+  const n = (el.files || []).length;
+  if (t) t.textContent = n ? (n === 1 ? "صورة واحدة مختارة" : n + " صور مختارة") : "مفيش صور مختارة";
+};
 window.pickedFile = (el) => {
   const t = document.getElementById(el.id + "_txt");
   if (t) t.textContent = (el.files && el.files[0]) ? el.files[0].name : "مفيش صورة مختارة";
@@ -279,8 +284,9 @@ function studentView(hash) {
     return studentShell(`<div class="col" style="gap:14px"><h1>دعم علمي</h1>
       <div class="card col">
         <label class="field"><span>سؤالك</span><textarea class="input" id="q_body" rows="4" placeholder="اكتب السؤال بالتفصيل..."></textarea></label>
-        <label class="field"><span>الدرس (اختياري)</span><select id="q_lesson"><option value="0">عام</option>${mine.map((l) => `<option value="${l.id}">${esc(l.title)}</option>`).join("")}</select></label>
-        <label class="field"><span>صورة للسؤال (اختياري)</span>${filePick("q_img", "image/png,image/jpeg")}</label>
+        <label class="field"><span>صور للسؤال (اختياري — لحد ٥ صور)</span><input type="file" id="q_imgs" accept="image/png,image/jpeg" multiple class="hidden-file" onchange="pickedImgs(this)">
+          <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('q_imgs').click()">اختار صور</button>
+          <span class="muted small" id="q_imgs_txt">مفيش صور مختارة</span></div></label>
         <button class="btn btn-primary" onclick="sendQuestion()">ابعت السؤال</button>
         <div id="qmsg"></div>
       </div>
@@ -289,7 +295,7 @@ function studentView(hash) {
         <div class="row between"><span class="muted small">${dOnly(q.created_at * 1000)}${q.lesson ? " • " + esc(q.lesson) : ""}</span>
           ${q.answer ? '<span class="badge ok">اترد عليه</span>' : '<span class="badge warn">مستني الرد</span>'}</div>
         <div style="white-space:pre-wrap">${esc(q.body)}</div>
-        ${q.img_path ? `<a class="btn btn-outline btn-sm" href="/qfile/${q.id}" target="_blank">صورة السؤال</a>` : ""}
+        ${(q.imgs || []).length ? `<div class="row" style="gap:6px;flex-wrap:wrap">${(q.imgs || []).map((im, i) => `<a class="btn btn-outline btn-sm" href="/qfile/${im.id}" target="_blank">صورة ${i + 1}</a>`).join("")}</div>` : ""}
         ${q.answer ? `<div class="okbox" style="white-space:pre-wrap">${esc(q.answer)}</div>` : ""}
       </div>`).join("") || '<div class="empty">مفيش أسئلة لسه</div>'}</div>
     </div>`, "#/");
@@ -678,7 +684,7 @@ function questionsTab() {
     <div class="row between"><strong>${esc(q.name || "")}</strong><span class="muted small mono">${esc(q.phone || "")} • صف ${q.grade || ""}</span></div>
     <div class="muted small">${dOnly(q.created_at * 1000)}${q.lesson ? " • " + esc(q.lesson) : ""}</div>
     <div style="white-space:pre-wrap">${esc(q.body)}</div>
-    ${q.img_path ? `<a class="btn btn-outline btn-sm" href="/qfile/${q.id}" target="_blank">صورة السؤال</a>` : ""}
+    ${(q.imgs || []).length ? `<div class="row" style="gap:6px;flex-wrap:wrap">${(q.imgs || []).map((im, i) => `<a class="btn btn-outline btn-sm" href="/qfile/${im.id}" target="_blank">صورة ${i + 1}</a>`).join("")}</div>` : ""}
     ${q.answer
       ? `<div class="okbox" style="white-space:pre-wrap">${esc(q.answer)}</div><button class="btn btn-outline btn-sm" onclick="reAnswer(${q.id})">تعديل الرد</button>`
       : `<textarea class="input" id="ans_${q.id}" rows="3" placeholder="اكتب الرد..."></textarea>
@@ -689,7 +695,7 @@ function questionsTab() {
     <p class="muted small">الطلاب بيبعتوا أسئلتهم من صفحة «دعم علمي»، والرد بيظهرلهم فورًا بعد ما تحفظه.</p>
     <div class="grid g2" style="align-items:start">
       <div class="col"><h2>جديدة (${open.length})</h2>${open.map(card).join("") || '<div class="empty">مفيش أسئلة جديدة</div>'}</div>
-      <div class="col"><h2>متردود عليها (${done.length})</h2>${done.slice(0, 20).map(card).join("") || '<div class="empty">مفيش</div>'}</div>
+      <div class="col"><h2>اترد عليها (${done.length})</h2>${done.slice(0, 20).map(card).join("") || '<div class="empty">مفيش</div>'}</div>
     </div>`;
 }
 window.answerQ = async (id) => {
@@ -971,12 +977,14 @@ window.sendQuestion = async () => {
   const box = $("#qmsg");
   const body = $("#q_body").value.trim();
   if (body.length < 5) { box.innerHTML = '<div class="err">اكتب سؤالك (٥ حروف على الأقل)</div>'; return; }
-  const payload = { body, lesson: Number($("#q_lesson").value || 0) };
-  const f = ($("#q_img").files || [])[0];
-  if (f) {
-    if (!["image/png", "image/jpeg"].includes(f.type)) { box.innerHTML = '<div class="err">الصورة لازم PNG أو JPG</div>'; return; }
-    if (f.size > 2_000_000) { box.innerHTML = '<div class="err">الصورة أكبر من ٢ ميجا</div>'; return; }
-    payload.img = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(new Error("مش قادر أقرا الصورة")); r.readAsDataURL(f); });
+  const payload = { body };
+  const files = [...(($("#q_imgs") || {}).files || [])];
+  if (files.length > 5) { box.innerHTML = '<div class="err">أقصى ٥ صور للسؤال</div>'; return; }
+  payload.imgs = [];
+  for (const f of files) {
+    if (!["image/png", "image/jpeg"].includes(f.type)) { box.innerHTML = '<div class="err">الصور لازم PNG أو JPG</div>'; return; }
+    if (f.size > 2_000_000) { box.innerHTML = '<div class="err">صورة أكبر من ٢ ميجا</div>'; return; }
+    payload.imgs.push(await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(new Error("مش قادر أقرا الصورة")); r.readAsDataURL(f); }));
   }
   try { await call("ask", payload); toast("تم إرسال سؤالك"); await reload(); }
   catch (e) { box.innerHTML = '<div class="err">' + esc(e.message) + "</div>"; }

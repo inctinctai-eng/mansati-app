@@ -41,6 +41,7 @@ create table if not exists course_lessons(course int,lesson int,primary key(cour
 create table if not exists contacts(id integer primary key,grp text,title text,dsc text,icon text,url text,sort int default 0,hidden int default 0);
 create table if not exists questions(id integer primary key,user int,grade int,lesson int,body text,img_path text,answer text,answered_by int,answered_at int,created_at int);
 create table if not exists attempt_answers(id integer primary key,attempt int,user int,lesson int,qindex int,chosen text,ok int,type text);
+create table if not exists question_imgs(id integer primary key,question int,path text);
 create table if not exists perms(user int primary key,p text);
 create table if not exists exams(lesson int primary key,pass int,q text,src text,minutes int default 0,title text);
 create table if not exists attempts(id integer primary key,user int,lesson int,pct int,created_at int,pending int default 0,mcq int default 0,essay_total int default 0,total_marks int default 0);
@@ -96,6 +97,18 @@ def sync_courses(c):
         if not c.execute('select 1 from course_lessons where course=?', (cr['id'],)).fetchone():
             c.execute("insert or ignore into course_lessons values(?,?)", (cr['id'], cr['legacy_lesson']))
 
+def eff_price(cr, now=None):
+    """سعر الكورس الفعلي: سعر العرض لو العرض شغال، وإلا السعر الأصلي."""
+    now = now or int(time.time())
+    price = int(cr['price'] or 0)
+    old = int((cr['old_price'] if 'old_price' in cr.keys() else 0) or 0)
+    ends = int((cr['offer_ends'] if 'offer_ends' in cr.keys() else 0) or 0)
+    if old > 0 and ends and ends > now and price < old:
+        return price, old, ends
+    if old > 0:
+        return old, 0, 0
+    return price, 0, 0
+
 def unlocked_lessons(c, uid):
     s = set()
     for r in c.execute("""
@@ -135,6 +148,11 @@ def init():
         ucols = {r['name'] for r in c.execute('pragma table_info(users)')}
         if 'created_at' not in ucols:
             c.execute('alter table users add column created_at integer')
+        ccols = {r['name'] for r in c.execute('pragma table_info(courses)')}
+        if 'old_price' not in ccols:
+            c.execute('alter table courses add column old_price integer default 0')
+        if 'offer_ends' not in ccols:
+            c.execute('alter table courses add column offer_ends integer default 0')
         pcols = {r['name'] for r in c.execute('pragma table_info(pays)')}
         if 'course' not in pcols:
             c.execute('alter table pays add column course integer')
@@ -442,6 +460,9 @@ def api(c, path, d, u, ip=''):
             out['questions'] = [dict(r) for r in c.execute('''select q.*,u.name,u.phone,u.grade,coalesce(l.title,'') lesson
                 from questions q join users u on u.id=q.user left join lessons l on l.id=q.lesson
                 order by (q.answer is null) desc, q.id desc limit 200''')]
+            for q in out['questions']:
+                q['imgs'] = ([{'id': q['id']}] if q['img_path'] else []) + \
+                    [{'id': r[0]} for r in c.execute('select id from question_imgs where question=?', (q['id'],))]
             for x in out['courses']:
                 x['lessons'] = [r[0] for r in c.execute('select lesson from course_lessons where course=?', (x['id'],))]
             out['pays'] = [dict(r) for r in c.execute("select p.id,p.price,p.method,p.sender,p.img_path,u.name,u.phone,coalesce(l.title,cr.title,n.title) title from pays p join users u on u.id=p.user left join lessons l on l.id=p.lesson left join courses cr on (p.course is not null and cr.id=p.course) or (p.course is null and cr.legacy_plan=-p.lesson) left join plans n on n.id=-p.lesson where p.status='pending' order by p.id")]
@@ -534,6 +555,9 @@ def api(c, path, d, u, ip=''):
             out['questions'] = [dict(r) for r in c.execute('''select q.id,q.body,q.answer,q.created_at,q.answered_at,q.img_path,
                 coalesce(l.title,'') lesson from questions q left join lessons l on l.id=q.lesson
                 where q.user=? order by q.id desc limit 30''', (u['id'],))]
+            for q in out['questions']:
+                q['imgs'] = ([{'id': q['id'], 'q': q['id']}] if q['img_path'] else []) + \
+                    [{'id': r[0], 'q': q['id']} for r in c.execute('select id from question_imgs where question=?', (q['id'],))]
             out['my_pays'] = [dict(r) for r in c.execute("""
                 select p.id,p.price,p.method,p.status,p.created_at,
                        coalesce(l.title,cr.title,n.title) title,
@@ -551,8 +575,11 @@ def api(c, path, d, u, ip=''):
                 from courses cr where grade=:g order by kind desc, id''', {'u': u['id'], 'g': u['grade']})]
             for x in out['courses']:
                 x['lessons'] = [r[0] for r in c.execute('select lesson from course_lessons where course=?', (x['id'],))]
-                if not x['free']:
-                    x['price'] = discounted(c, u['id'], x['price'])
+                nowp, oldp, ends = eff_price(x)
+                x['offer_active'] = bool(oldp and ends)
+                x['old_price'] = oldp
+                x['offer_ends'] = ends
+                x['price'] = discounted(c, u['id'], nowp)
             for x in out['lessons'] + out['plans']:
                 x['price'] = discounted(c, u['id'], x['price'])
         return out
@@ -640,7 +667,10 @@ def api(c, path, d, u, ip=''):
         need(collecting_open(c), 'التحصيل مش متاح دلوقتي، تواصل مع المدرس')
         if d.get('course'):
             cr = c.execute('select * from courses where id=? and grade=?', (num('course'), u['grade'])).fetchone()
-            need(cr and (cr['price'] or 0) > 0 and not cr['free'], 'السعر مش محدد للكورس ده — تواصل مع المدرس')
+            need(cr, 'الاشتراك غير متاح')
+            cr = dict(cr)
+            cr['price'] = eff_price(cr)[0]
+            need((cr['price'] or 0) > 0 and not cr['free'], 'السعر مش محدد للكورس ده — تواصل مع المدرس')
             need(not c.execute("select 1 from pays where user=? and course=? and status!='rejected'", (u['id'], cr['id'])).fetchone(), 'الاشتراك غير متاح')
             item = {'id': -cr['id'], 'course': cr['id'], 'price': cr['price']}
         elif d.get('plan'):
@@ -707,20 +737,27 @@ def api(c, path, d, u, ip=''):
             lid = 0
         if lid:
             need(c.execute('select 1 from lessons where id=? and grade=?', (lid, u['grade'])).fetchone(), 'الدرس غير متاح')
-        rel = ''
-        img = s('img')
-        if img:
+        imgs = d.get('imgs') or []
+        if s('img'):
+            imgs = [s('img')]
+        need(isinstance(imgs, list) and len(imgs) <= 5, 'أقصى ٥ صور للسؤال')
+        saved = []
+        for img in imgs:
+            img = str(img)
             m = re.fullmatch(r'data:image/(png|jpeg);base64,([A-Za-z0-9+/=]+)', img)
-            need(m and len(img) < 2_800_000, 'ارفع صورة PNG أو JPG أقل من 2 ميجا')
+            need(m and len(img) < 2_800_000, 'ارفع صور PNG أو JPG أقل من 2 ميجا للصورة')
             raw = base64.b64decode(m.group(2) + '=' * (-len(m.group(2)) % 4), validate=False)
             need(len(raw) < 2_000_000, 'الصورة كبيرة')
             rel = os.path.join('questions', '%s.%s' % (secrets.token_hex(16), 'png' if m.group(1) == 'png' else 'jpg'))
             full = os.path.join(FILES, rel)
             os.makedirs(os.path.dirname(full), exist_ok=True)
             open(full, 'wb').write(raw)
+            saved.append(rel)
         cur = c.execute('insert into questions(user,grade,lesson,body,img_path,created_at) values(?,?,?,?,?,?)',
-                        (u['id'], u['grade'], lid, body[:2000], rel, int(time.time())))
-        audit(c, u, 'question.ask', cur.lastrowid)
+                        (u['id'], u['grade'], lid, body[:2000], saved[0] if saved else '', int(time.time())))
+        for rel in saved[1:]:
+            c.execute('insert into question_imgs(question,path) values(?,?)', (cur.lastrowid, rel))
+        audit(c, u, 'question.ask', cur.lastrowid, '%d صور' % len(saved))
         return {'id': cur.lastrowid}
 
     # ---------- staff actions ----------
@@ -931,6 +968,11 @@ def api(c, path, d, u, ip=''):
             v = str(d.get(k) if d.get(k) not in (None, '') else default)
             return int(v) if re.fullmatch(r'-?\d{1,9}', v) else default
         price = max(0, min(99999, cv('price')))
+        old_price = max(0, min(99999, cv('old_price')))
+        try:
+            offer_ends = max(0, min(4102444800, int(str(d.get('offer_ends') or 0))))
+        except Exception:
+            offer_ends = 0
         days = max(1, min(365, cv('days', 30) or 30))
         free = 1 if d.get('free') else 0
         cid = cv('id')
@@ -943,8 +985,8 @@ def api(c, path, d, u, ip=''):
         if cid:
             cr = c.execute('select * from courses where id=?', (cid,)).fetchone()
             need(cr, 'الكورس غير موجود')
-            c.execute('update courses set grade=?,title=?,kind=?,price=?,days=?,free=? where id=?',
-                      (num('grade'), s('title')[:120], kind, price, days, free, cid))
+            c.execute('update courses set grade=?,title=?,kind=?,price=?,days=?,free=?,old_price=?,offer_ends=? where id=?',
+                      (num('grade'), s('title')[:120], kind, price, days, free, old_price, offer_ends, cid))
             if cr['legacy_lesson']:
                 c.execute('update lessons set title=?,grade=?,free=?,days=? where id=?',
                           (s('title')[:120], num('grade'), free, days, cr['legacy_lesson']))
@@ -963,8 +1005,8 @@ def api(c, path, d, u, ip=''):
             else:
                 cur = c.execute('insert into plans(grade,title,price) values(?,?,?)', (num('grade'), s('title')[:120], price))
                 legacy_plan = cur.lastrowid
-            cur = c.execute('insert into courses(grade,title,kind,price,days,free,legacy_lesson,legacy_plan,created_at) values(?,?,?,?,?,?,?,?,?)',
-                            (num('grade'), s('title')[:120], kind, price, days, free, legacy_lesson, legacy_plan, int(time.time())))
+            cur = c.execute('insert into courses(grade,title,kind,price,days,free,legacy_lesson,legacy_plan,created_at,old_price,offer_ends) values(?,?,?,?,?,?,?,?,?,?,?)',
+                            (num('grade'), s('title')[:120], kind, price, days, free, legacy_lesson, legacy_plan, int(time.time()), old_price, offer_ends))
             cid = cur.lastrowid
         row = c.execute('select legacy_lesson,legacy_plan from courses where id=?', (cid,)).fetchone()
         c.execute('delete from course_lessons where course=?', (cid,))
@@ -1168,11 +1210,17 @@ class H(BaseHTTPRequestHandler):
         try:
             u = self.current_user(c)
             need(u, 'سجّل الدخول', 401)
-            row = c.execute('select * from questions where id=? and img_path is not null', (token,)).fetchone()
-            need(row, 'الملف غير موجود', 404)
+            row = c.execute('select * from questions where id=? and coalesce(img_path,\'\')<>\'\'', (token,)).fetchone()
+            path = row['img_path'] if row else None
+            if not row:
+                ex = c.execute('select qi.path,q.user from question_imgs qi where qi.id=?', (token,)).fetchone()
+                if ex:
+                    row = {'user': ex['user']}
+                    path = ex['path']
+            need(row and path, 'الملف غير موجود', 404)
             staff = u['role'] != 'student'
             need(staff or row['user'] == u['id'], 'غير مسموح', 403)
-            full = os.path.join(FILES, row['img_path'])
+            full = os.path.join(FILES, path)
             need(os.path.exists(full), 'الملف غير موجود', 404)
             ctype = mimetypes.guess_type(full)[0] or 'image/jpeg'
             return self.send(200, open(full, 'rb').read(), ctype)
