@@ -177,6 +177,19 @@ def parse_exam(text):
 def total_marks(qs):
     return sum(int(q.get('p', 1)) for q in qs)
 
+DEMO_NUMBERS = ('01012345678', 'instapay@01012345678')
+NUM_JUNK = re.compile(r'فودافون|فودا|فون|كاش|إنستاباي|انستاباي|انستا|نسخ|باي|فوري|رقم|حساب|instapay', re.I)
+NUM_TOKEN = re.compile(r'[A-Za-z0-9][A-Za-z0-9@._-]{3,}')
+
+
+def collecting_open(c):
+    r = c.execute("select v from settings where k='numbers'").fetchone()
+    raw = (r['v'] if r else '') or ''
+    for d in DEMO_NUMBERS:
+        raw = raw.replace(d, ' ')
+    return bool(NUM_TOKEN.search(NUM_JUNK.sub(' ', raw)))
+
+
 def lessons_for(c, u):
     rows = c.execute("""
       select l.*, coalesce(p.price,0) as price,
@@ -459,6 +472,7 @@ def api(c, path, d, u, ip=''):
 
     if path == 'pay' and not staff:
         rate('pay:%d' % u['id'], 10, 3600)
+        need(collecting_open(c), 'التحصيل مش متاح دلوقتي، تواصل مع المدرس')
         if d.get('plan'):
             p = c.execute('select * from plans where id=? and grade=?', (num('plan'), u['grade'])).fetchone()
             need(p and not c.execute("select 1 from pays where user=? and lesson=? and status!='rejected'", (u['id'], -p['id'])).fetchone(), 'الاشتراك غير متاح')

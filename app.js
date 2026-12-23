@@ -3,6 +3,13 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const money = (n) => `${Number(n || 0).toLocaleString("ar-EG")} ج.م`;
+const DEMO_NUMS = ["01012345678", "instapay@01012345678"];
+const NUM_JUNK = /فودافون|فودا|فون|كاش|إنستاباي|انستاباي|انستا|نسخ|باي|فوري|رقم|حساب|instapay/gi;
+const collectingOpen = () => {
+  let raw = String((H && H.numbers) || "");
+  DEMO_NUMS.forEach((d) => { raw = raw.split(d).join(" "); });
+  return /[A-Za-z0-9][A-Za-z0-9@._-]{3,}/.test(raw.replace(NUM_JUNK, " "));
+};
 const dOnly = (s) => (s ? new Date(s).toLocaleDateString("ar-EG", { day: "numeric", month: "long" }) : "—");
 let H = null;      // home payload
 let TAB = "payments";
@@ -182,19 +189,19 @@ function studentView(hash) {
         </div>
         <div class="muted small" id="buywhat">${esc(l.title || "الحصة")}</div>
       </div>
-      <div class="card col"><h3>وسيلة الدفع</h3>
+      ${collectingOpen() ? `<div class="card col"><h3>وسيلة الدفع</h3>
         <div class="grid g3">
           <label class="opt"><input type="radio" name="pay_method" value="InstaPay" checked> <span>إنستاباي</span></label>
           <label class="opt"><input type="radio" name="pay_method" value="Vodafone Cash"> <span>فودافون كاش</span></label>
           <label class="opt"><input type="radio" name="pay_method" value="Fawry"> <span>فوري</span></label>
         </div>
         <div class="card flat col" style="gap:4px"><div class="muted small">حوّل على الأرقام دي وبعدين ارفع صورة الإيصال:</div>
-          <div class="mono small" style="white-space:pre-line">${esc(H.numbers || "الأرقام هتظهر هنا بعد ما المدرس يكتبها في الإعدادات")}</div></div>
+          <div class="mono small" style="white-space:pre-line">${esc(H.numbers)}</div></div>
         <label class="field"><span>الرقم أو الحساب اللي حوّلت منه</span><input class="input mono" id="pay_sender" inputmode="tel"></label>
         <label class="field"><span>صورة إيصال التحويل (PNG أو JPG، أقل من 2 ميجا)</span><input class="input" type="file" id="pay_img" accept="image/png,image/jpeg"></label>
         <button class="btn btn-primary" onclick="submitBuy(${id})">إرسال طلب الدفع</button>
         <div id="paymsg"></div>
-      </div>
+      </div>` : `<div class="card col"><h3>وسيلة الدفع</h3><div class="empty">التحصيل مش متاح دلوقتي، تواصل مع المدرس</div></div>`}
       <div class="card col"><h3>عندك كود تفعيل؟</h3>
         <div class="row wrap" style="gap:8px"><input class="input mono grow" id="code_in" placeholder="MN-XXXXXXXXXX"><button class="btn btn-outline" onclick="doRedeem(${id})">تفعيل الكود</button></div>
       </div>
@@ -275,19 +282,19 @@ function studentView(hash) {
         </div>
         <div class="muted small" id="buywhat">${esc(l.title || "الحصة")}</div>
       </div>
-      <div class="card col"><h3>وسيلة الدفع</h3>
+      ${collectingOpen() ? `<div class="card col"><h3>وسيلة الدفع</h3>
         <div class="grid g3">
           <label class="opt"><input type="radio" name="pay_method" value="InstaPay" checked> <span>إنستاباي</span></label>
           <label class="opt"><input type="radio" name="pay_method" value="Vodafone Cash"> <span>فودافون كاش</span></label>
           <label class="opt"><input type="radio" name="pay_method" value="Fawry"> <span>فوري</span></label>
         </div>
         <div class="card flat col" style="gap:4px"><div class="muted small">حوّل على الأرقام دي وبعدين ارفع صورة الإيصال:</div>
-          <div class="mono small" style="white-space:pre-line">${esc(H.numbers || "الأرقام هتظهر هنا بعد ما المدرس يكتبها في الإعدادات")}</div></div>
+          <div class="mono small" style="white-space:pre-line">${esc(H.numbers)}</div></div>
         <label class="field"><span>الرقم أو الحساب اللي حوّلت منه</span><input class="input mono" id="pay_sender" inputmode="tel"></label>
         <label class="field"><span>صورة إيصال التحويل (PNG أو JPG، أقل من 2 ميجا)</span><input class="input" type="file" id="pay_img" accept="image/png,image/jpeg"></label>
         <button class="btn btn-primary" onclick="submitBuy(${id})">إرسال طلب الدفع</button>
         <div id="paymsg"></div>
-      </div>
+      </div>` : `<div class="card col"><h3>وسيلة الدفع</h3><div class="empty">التحصيل مش متاح دلوقتي، تواصل مع المدرس</div></div>`}
       <div class="card col"><h3>عندك كود تفعيل؟</h3>
         <div class="row wrap" style="gap:8px"><input class="input mono grow" id="code_in" placeholder="MN-XXXXXXXXXX"><button class="btn btn-outline" onclick="doRedeem(${id})">تفعيل الكود</button></div>
       </div>
@@ -590,6 +597,11 @@ window.doHomework = async (lesson) => {
 };
 window.payForm = async (lesson, price) => {
   const box = document.createElement("div"); box.className = "modal"; box.id = "modal";
+  if (!collectingOpen()) {
+    box.innerHTML = `<div class="card col"><h3>التحصيل مش متاح دلوقتي</h3><p class="muted small">تواصل مع المدرس لتفعيل الحصة.</p>
+      <button class="btn btn-ghost btn-sm" onclick="closeModal()">تمام</button></div>`;
+    document.body.appendChild(box); return;
+  }
   box.innerHTML = `<div class="card col"><h3>ادفع ${money(price)}</h3><p class="muted small">حوّل على: ${esc(H.numbers || "—")}</p>
     <label class="field"><span>الوسيلة</span><select id="pay_method"><option value="InstaPay">إنستاباي</option><option value="Vodafone Cash">فودافون كاش</option><option value="Fawry">فوري</option></select></label>
     <label class="field"><span>رقم أو حساب المحوّل منه</span><input class="input mono" id="pay_sender"></label>
