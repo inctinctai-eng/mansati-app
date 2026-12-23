@@ -36,6 +36,8 @@ create table if not exists hw(lesson int primary key,q text);
 create table if not exists answers(id integer primary key,user int,lesson int,answer text,mark int,note text,unique(user,lesson));
 create table if not exists plans(id integer primary key,grade int,title text,price int);
 create table if not exists plan_lessons(plan int,lesson int,primary key(plan,lesson));
+create table if not exists courses(id integer primary key,grade int,title text,kind text default 'course',price int default 0,days int default 30,free int default 0,legacy_plan int,legacy_lesson int,created_at int);
+create table if not exists course_lessons(course int,lesson int,primary key(course,lesson));
 create table if not exists perms(user int primary key,p text);
 create table if not exists exams(lesson int primary key,pass int,q text,src text,minutes int default 0,title text);
 create table if not exists attempts(id integer primary key,user int,lesson int,pct int,created_at int,pending int default 0,mcq int default 0,essay_total int default 0,total_marks int default 0);
@@ -49,6 +51,42 @@ create table if not exists audit(id integer primary key,actor int,actor_role tex
 create index if not exists pays_status on pays(status);
 create index if not exists attempts_user on attempts(user,lesson);
 '''
+
+def sync_courses(c):
+    """يجمع الحصص والاشتراكات القديمة في جدول كورسات واحد (آمن ومتكرر)."""
+    now = int(time.time())
+    for r in c.execute("""select l.*, coalesce((select price from prices where lesson=l.id),0) price
+        from lessons l where not exists(select 1 from courses where legacy_lesson=l.id)"""):
+        cur = c.execute("insert into courses(grade,title,kind,price,days,free,legacy_lesson,created_at) values(?,?,?,?,?,?,?,?)",
+                        (r['grade'], r['title'], 'lesson', r['price'] or 0, r['days'] or 30, 1 if r['free'] else 0, r['id'], now))
+        c.execute("insert or ignore into course_lessons values(?,?)", (cur.lastrowid, r['id']))
+    for p in c.execute("select * from plans where not exists(select 1 from courses where legacy_plan=plans.id)"):
+        kind = 'month' if 'شهر' in (p['title'] or '') else 'course'
+        cur = c.execute("insert into courses(grade,title,kind,price,days,free,legacy_plan,created_at) values(?,?,?,?,?,0,?,?)",
+                        (p['grade'], p['title'], kind, p['price'] or 0, 30, p['id'], now))
+        for x in c.execute('select lesson from plan_lessons where plan=?', (p['id'],)):
+            c.execute("insert or ignore into course_lessons values(?,?)", (cur.lastrowid, x['lesson']))
+    for cr in c.execute("select * from courses where legacy_plan is not null"):
+        for r in c.execute('select lesson from plan_lessons where plan=?', (cr['legacy_plan'],)):
+            c.execute("insert or ignore into course_lessons values(?,?)", (cr['id'], r[0]))
+    for cr in c.execute("select * from courses where legacy_lesson is not null"):
+        if not c.execute('select 1 from course_lessons where course=?', (cr['id'],)).fetchone():
+            c.execute("insert or ignore into course_lessons values(?,?)", (cr['id'], cr['legacy_lesson']))
+
+def unlocked_lessons(c, uid):
+    s = set()
+    for r in c.execute("""
+      select cl.lesson from pays y
+        join courses cr on (y.course=cr.id or (y.course is null and (y.lesson=cr.legacy_lesson or -y.lesson=cr.legacy_plan)))
+        join course_lessons cl on cl.course=cr.id where y.user=? and y.status='approved'
+      union
+      select cl.lesson from codes k
+        join courses cr on (k.course=cr.id or (k.course is null and (k.lesson=cr.legacy_lesson or -k.lesson=cr.legacy_plan)))
+        join course_lessons cl on cl.course=cr.id where k.used_by=?
+      union select lesson from pays where user=? and status='approved' and course is null
+      union select lesson from codes where used_by=?""", (uid, uid, uid, uid)):
+        s.add(r[0])
+    return s
 
 def init():
     os.makedirs(FILES, exist_ok=True)
@@ -74,6 +112,13 @@ def init():
         ucols = {r['name'] for r in c.execute('pragma table_info(users)')}
         if 'created_at' not in ucols:
             c.execute('alter table users add column created_at integer')
+        pcols = {r['name'] for r in c.execute('pragma table_info(pays)')}
+        if 'course' not in pcols:
+            c.execute('alter table pays add column course integer')
+        kcols = {r['name'] for r in c.execute('pragma table_info(codes)')}
+        if 'course' not in kcols:
+            c.execute('alter table codes add column course integer')
+        sync_courses(c)
         if not c.execute('select 1 from secret where k=?', ('nid_key',)).fetchone():
             c.execute('insert into secret(k,v) values(?,?)', ('nid_key', secrets.token_hex(32)))
         if not c.execute("select 1 from users where role='teacher'").fetchone():
@@ -130,7 +175,7 @@ PERM_ACTIONS = {
     'lesson': 'content', 'delete_lesson': 'content', 'price': 'content', 'exam': 'content', 'homework': 'content', 'days': 'content', 'settings': 'content',
     'mark': 'content', 'pdf': 'content', 'booklet': 'content', 'order': 'content', 'codes': 'content', 'plan': 'content',
     'plan_add': 'content', 'assistant': 'students', 'remove_assistant': 'students', 'numbers': 'content',
-    'logo': 'content',
+    'logo': 'content', 'course_save': 'content',
 }
 TEACHER_ONLY = {'apikey', 'chat', 'approve'}
 
@@ -199,14 +244,15 @@ def collecting_open(c):
 def lessons_for(c, u):
     rows = c.execute("""
       select l.*, coalesce(p.price,0) as price,
-        (select 1 from codes k where k.used_by=:uid and (k.lesson=l.id or -k.lesson in (select plan from plan_lessons where lesson=l.id))) as by_code,
-        (select 1 from pays y where y.user=:uid and (y.lesson=l.id or -y.lesson in (select plan from plan_lessons where lesson=l.id)) and y.status='approved') as by_pay,
         (select 1 from pays y where y.user=:uid and y.lesson=l.id and y.status='pending') as pending
       from lessons l left join prices p on p.lesson=l.id where l.grade=:g order by l.id""",
       {'uid': u['id'], 'g': u['grade']}).fetchall()
     out, blocked = [], {}
+    unlocked = unlocked_lessons(c, u['id'])
     for r in rows:
         l = dict(r)
+        l['by_code'] = l['id'] in unlocked
+        l['by_pay'] = l['id'] in unlocked
         l['plan'] = c.execute('select plan from plan_lessons where lesson=? limit 1', (l['id'],)).fetchone()
         l['plan'] = l['plan']['plan'] if l['plan'] else None
         l['open'] = bool(l['free'] or l['by_code'] or l['by_pay'])
@@ -351,7 +397,10 @@ def api(c, path, d, u, ip=''):
         if staff:
             out['lessons'] = [dict(r) for r in c.execute('select l.id,l.grade,l.title,l.free,l.days,coalesce(p.price,0) price from lessons l left join prices p on p.lesson=l.id order by l.grade,l.id')]
             out['plans'] = [dict(r) for r in c.execute('select * from plans')]
-            out['pays'] = [dict(r) for r in c.execute("select p.id,p.price,p.method,p.sender,p.img_path,u.name,u.phone,coalesce(l.title,n.title) title from pays p join users u on u.id=p.user left join lessons l on l.id=p.lesson left join plans n on n.id=-p.lesson where p.status='pending' order by p.id")]
+            out['courses'] = [dict(r) for r in c.execute("select cr.*,(select count(*) from course_lessons where course=cr.id) count from courses cr order by cr.grade desc, cr.kind, cr.id")]
+            for x in out['courses']:
+                x['lessons'] = [r[0] for r in c.execute('select lesson from course_lessons where course=?', (x['id'],))]
+            out['pays'] = [dict(r) for r in c.execute("select p.id,p.price,p.method,p.sender,p.img_path,u.name,u.phone,coalesce(l.title,cr.title,n.title) title from pays p join users u on u.id=p.user left join lessons l on l.id=p.lesson left join courses cr on (p.course is not null and cr.id=p.course) or (p.course is null and cr.legacy_plan=-p.lesson) left join plans n on n.id=-p.lesson where p.status='pending' order by p.id")]
             out['answers'] = [dict(r) for r in c.execute('select a.id,a.answer,u.name,l.title,h.q from answers a join users u on u.id=a.user join lessons l on l.id=a.lesson join hw h on h.lesson=a.lesson where a.mark is null')]
             out['orders'] = [dict(r) for r in c.execute("select o.id,o.address,o.status,u.name,u.phone,b.title,b.price from orders o join users u on u.id=o.user join booklets b on b.id=o.booklet where o.status!='delivered'")]
             out['essays'] = [dict(r) for r in c.execute("select e.id,e.text,e.qindex,e.created_at,u.name student,l.title lesson,a.pct,a.total_marks,a.mcq,(select q from exams x where x.lesson=e.lesson) examq from essays e join users u on u.id=e.user join lessons l on l.id=e.lesson join attempts a on a.id=e.attempt where e.mark is null order by e.id")]
@@ -405,14 +454,23 @@ def api(c, path, d, u, ip=''):
             out['booklets'] = [dict(r) for r in c.execute('select * from booklets where grade=?', (u['grade'],))]
             out['my_pays'] = [dict(r) for r in c.execute("""
                 select p.id,p.price,p.method,p.status,p.created_at,
-                       coalesce(l.title,n.title) title,
-                       (select count(*) from plan_lessons x where x.plan=-p.lesson) lessons
-                from pays p left join lessons l on l.id=p.lesson left join plans n on n.id=-p.lesson
+                       coalesce(l.title,cr.title,n.title) title,
+                       (select count(*) from course_lessons x where x.course=coalesce(p.course,cr.id)) lessons
+                from pays p left join lessons l on l.id=p.lesson left join courses cr on (p.course is not null and cr.id=p.course) or (p.course is null and cr.legacy_plan=-p.lesson) left join plans n on n.id=-p.lesson
                 where p.user=? order by p.id desc limit 20""", (u['id'],))]
             out['orders'] = [dict(r) for r in c.execute('select b.title,o.status from orders o join booklets b on b.id=o.booklet where o.user=?', (u['id'],))]
             out['plans'] = [dict(r) for r in c.execute("""select n.*,(select count(*) from plan_lessons where plan=n.id) count,
                 coalesce((select 'approved' from codes where used_by=:u and lesson=-n.id),(select status from pays where user=:u and lesson=-n.id and status!='rejected')) state
                 from plans n where grade=:g""", {'u': u['id'], 'g': u['grade']})]
+            out['courses'] = [dict(r) for r in c.execute('''
+                select cr.*, (select count(*) from course_lessons where course=cr.id) count,
+                  coalesce((select 'approved' from codes k where k.used_by=:u and (k.course=cr.id or (k.course is null and (k.lesson=cr.legacy_lesson or -k.lesson=cr.legacy_plan)))),
+                           (select status from pays y where y.user=:u and (y.course=cr.id or (y.course is null and (y.lesson=cr.legacy_lesson or -y.lesson=cr.legacy_plan))) and y.status!='rejected')) state
+                from courses cr where grade=:g order by kind desc, id''', {'u': u['id'], 'g': u['grade']})]
+            for x in out['courses']:
+                x['lessons'] = [r[0] for r in c.execute('select lesson from course_lessons where course=?', (x['id'],))]
+                if not x['free']:
+                    x['price'] = discounted(c, u['id'], x['price'])
             for x in out['lessons'] + out['plans']:
                 x['price'] = discounted(c, u['id'], x['price'])
         return out
@@ -487,7 +545,12 @@ def api(c, path, d, u, ip=''):
     if path == 'pay' and not staff:
         rate('pay:%d' % u['id'], 10, 3600)
         need(collecting_open(c), 'التحصيل مش متاح دلوقتي، تواصل مع المدرس')
-        if d.get('plan'):
+        if d.get('course'):
+            cr = c.execute('select * from courses where id=? and grade=?', (num('course'), u['grade'])).fetchone()
+            need(cr and (cr['price'] or 0) > 0 and not cr['free'], 'السعر مش محدد للكورس ده — تواصل مع المدرس')
+            need(not c.execute("select 1 from pays where user=? and course=? and status!='rejected'", (u['id'], cr['id'])).fetchone(), 'الاشتراك غير متاح')
+            item = {'id': -cr['id'], 'course': cr['id'], 'price': cr['price']}
+        elif d.get('plan'):
             p = c.execute('select * from plans where id=? and grade=?', (num('plan'), u['grade'])).fetchone()
             need(p and not c.execute("select 1 from pays where user=? and lesson=? and status!='rejected'", (u['id'], -p['id'])).fetchone(), 'الاشتراك غير متاح')
             item = {'id': -p['id'], 'price': p['price'], 'open': False, 'wait': False, 'pending': False}
@@ -506,8 +569,8 @@ def api(c, path, d, u, ip=''):
         os.makedirs(os.path.dirname(full), exist_ok=True)
         open(full, 'wb').write(raw)
         price = discounted(c, u['id'], item['price'])
-        c.execute("insert into pays(user,lesson,price,method,sender,img_path,status,created_at) values(?,?,?,?,?,?,'pending',?)",
-                  (u['id'], item['id'], price, s('method'), s('sender'), rel, int(time.time())))
+        c.execute("insert into pays(user,lesson,price,method,sender,img_path,status,created_at,course) values(?,?,?,?,?,?,'pending',?,?)",
+                  (u['id'], item['id'], price, s('method'), s('sender'), rel, int(time.time()), item.get('course')))
         audit(c, u, 'pay.request', item['id'], '%s %s' % (price, s('method')))
         return {}
 
@@ -527,6 +590,7 @@ def api(c, path, d, u, ip=''):
         need(s('title') and s('video').startswith('https://') and num('grade') in (1, 2, 3), 'اكتب العنوان ورابط https')
         need(len(s('title')) <= 120, 'العنوان طويل')
         cur = c.execute('insert into lessons(grade,title,video,free,days) values(?,?,?,?,?)', (num('grade'), s('title'), s('video'), int(bool(d.get('free'))), max(1, min(365, num('days') if d.get('days') else 30))))
+        sync_courses(c)
         audit(c, u, 'lesson.add', cur.lastrowid, s('title'))
         return {'id': cur.lastrowid}
 
@@ -541,6 +605,8 @@ def api(c, path, d, u, ip=''):
         if row: _remove_file(row['path'])
         c.execute('delete from pdfs where lesson=?', (i,))
         c.execute('delete from lessons where id=?', (i,))
+        c.execute('delete from course_lessons where lesson=?', (i,))
+        c.execute('delete from courses where legacy_lesson=?', (i,))
         audit(c, u, 'lesson.delete', i)
         return {}
 
@@ -621,10 +687,15 @@ def api(c, path, d, u, ip=''):
         return {}
 
     if path == 'grant':
-        plan = s('item').startswith('p')
-        i = int(re.sub(r'^[a-z]+', '', s('item')) or 0)
-        need(c.execute("select 1 from users where id=? and role='student'", (num('id'),)).fetchone() and c.execute('select 1 from %s where id=?' % ('plans' if plan else 'lessons'), (i,)).fetchone(), 'اختار طالب وحصة')
-        c.execute("insert into pays(user,lesson,price,method,status,created_at) values(?,?,0,'exempt','approved',?)", (num('id'), -i if plan else i, int(time.time())))
+        item = s('item')
+        plan = item.startswith('p')
+        course = item.startswith('c')
+        i = int(re.sub(r'^[a-z]+', '', item) or 0)
+        need(c.execute("select 1 from users where id=? and role='student'", (num('id'),)).fetchone() and c.execute('select 1 from %s where id=?' % ('courses' if course else ('plans' if plan else 'lessons')), (i,)).fetchone(), 'اختار طالب وحصة')
+        if course:
+            c.execute("insert into pays(user,lesson,price,method,status,created_at,course) values(?,?,0,'exempt','approved',?,?)", (num('id'), -i, int(time.time()), i))
+        else:
+            c.execute("insert into pays(user,lesson,price,method,status,created_at) values(?,?,0,'exempt','approved',?)", (num('id'), -i if plan else i, int(time.time())))
         audit(c, u, 'student.grant', num('id'), s('item'))
         return {}
 
@@ -659,14 +730,74 @@ def api(c, path, d, u, ip=''):
         need(cur.rowcount, 'الطلب غير موجود')
         return {}
 
+    if path == 'course_save':
+        need(s('title') and num('grade') in (1, 2, 3), 'اكتب العنوان واختار الصف')
+        need(len(s('title')) <= 120, 'العنوان طويل')
+        kind = s('kind') if s('kind') in ('lesson', 'month', 'course') else 'course'
+        def cv(k, default=0):
+            v = str(d.get(k) if d.get(k) not in (None, '') else default)
+            return int(v) if re.fullmatch(r'-?\d{1,9}', v) else default
+        price = max(0, min(99999, cv('price')))
+        days = max(1, min(365, cv('days', 30) or 30))
+        free = 1 if d.get('free') else 0
+        cid = cv('id')
+        ls = []
+        if kind != 'lesson':
+            for x in (d.get('lessons') or []):
+                if str(x).isdigit() and int(x) not in ls: ls.append(int(x))
+            for lid in ls[:200]:
+                need(c.execute('select 1 from lessons where id=? and grade=?', (lid, num('grade'))).fetchone(), 'الحصة لازم تكون من نفس الصف')
+        if cid:
+            cr = c.execute('select * from courses where id=?', (cid,)).fetchone()
+            need(cr, 'الكورس غير موجود')
+            c.execute('update courses set grade=?,title=?,kind=?,price=?,days=?,free=? where id=?',
+                      (num('grade'), s('title')[:120], kind, price, days, free, cid))
+            if cr['legacy_lesson']:
+                c.execute('update lessons set title=?,grade=?,free=?,days=? where id=?',
+                          (s('title')[:120], num('grade'), free, days, cr['legacy_lesson']))
+                if price: c.execute('insert or replace into prices values(?,?)', (cr['legacy_lesson'], price))
+                else: c.execute('delete from prices where lesson=?', (cr['legacy_lesson'],))
+            if cr['legacy_plan']:
+                c.execute('update plans set title=?,grade=?,price=? where id=?',
+                          (s('title')[:120], num('grade'), price, cr['legacy_plan']))
+        else:
+            legacy_lesson = legacy_plan = None
+            if kind == 'lesson':
+                cur = c.execute('insert into lessons(grade,title,video,free,days) values(?,?,?,?,?)',
+                                (num('grade'), s('title')[:120], '', free, days))
+                legacy_lesson = cur.lastrowid
+                if price: c.execute('insert or replace into prices values(?,?)', (legacy_lesson, price))
+            else:
+                cur = c.execute('insert into plans(grade,title,price) values(?,?,?)', (num('grade'), s('title')[:120], price))
+                legacy_plan = cur.lastrowid
+            cur = c.execute('insert into courses(grade,title,kind,price,days,free,legacy_lesson,legacy_plan,created_at) values(?,?,?,?,?,?,?,?,?)',
+                            (num('grade'), s('title')[:120], kind, price, days, free, legacy_lesson, legacy_plan, int(time.time())))
+            cid = cur.lastrowid
+        row = c.execute('select legacy_lesson,legacy_plan from courses where id=?', (cid,)).fetchone()
+        c.execute('delete from course_lessons where course=?', (cid,))
+        if kind == 'lesson':
+            if row['legacy_lesson']:
+                c.execute('insert or ignore into course_lessons values(?,?)', (cid, row['legacy_lesson']))
+        else:
+            for lid in ls[:200]:
+                c.execute('insert or ignore into course_lessons values(?,?)', (cid, lid))
+        if row['legacy_plan']:
+            c.execute('delete from plan_lessons where plan=?', (row['legacy_plan'],))
+            for r in c.execute('select lesson from course_lessons where course=?', (cid,)):
+                c.execute('insert or ignore into plan_lessons values(?,?)', (row['legacy_plan'], r[0]))
+        audit(c, u, 'course.save', cid, '%s %s' % (kind, s('title')[:60]))
+        return {'id': cid}
+
     if path == 'plan':
         need(s('title') and num('grade') in (1, 2, 3) and 0 < num('price') < 100000, 'اكتب الاسم والسعر')
         c.execute('insert into plans(grade,title,price) values(?,?,?)', (num('grade'), s('title')[:120], num('price')))
+        sync_courses(c)
         return {}
 
     if path == 'plan_add':
         need(c.execute('select 1 from plans n join lessons l on l.grade=n.grade where n.id=? and l.id=?', (num('plan'), num('lesson'))).fetchone(), 'الحصة لازم تكون من نفس الصف')
         c.execute('insert or ignore into plan_lessons values(?,?)', (num('plan'), num('lesson')))
+        sync_courses(c)
         return {}
 
     if path == 'numbers':

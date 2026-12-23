@@ -17,6 +17,16 @@ let TAB = "payments";
 const S = { name: "منصتي", teacher: "المدرس", numbers: "" };
 function arPlural(n, one, two, many) { return n === 1 ? one : n === 2 ? two : (n >= 3 && n <= 10 ? many : one); }
 
+function filePick(id, accept) {
+  return `<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
+    <input type="file" id="${id}" accept="${accept}" class="hidden-file" onchange="pickedFile(this)">
+    <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('${id}').click()">اختار صورة</button>
+    <span class="muted small" id="${id}_txt">مفيش صورة مختارة</span></div>`;
+}
+window.pickedFile = (el) => {
+  const t = document.getElementById(el.id + "_txt");
+  if (t) t.textContent = (el.files && el.files[0]) ? el.files[0].name : "مفيش صورة مختارة";
+};
 function toast(m, ms = 2600) { const t = $("#toast"); t.textContent = m; t.classList.add("show"); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove("show"), ms); }
 function theme() { document.documentElement.classList.toggle("dark"); localStorage.setItem("mns_theme", document.documentElement.classList.contains("dark") ? "dark" : "light"); if (H) render(); }
 if (localStorage.getItem("mns_theme") === "dark") document.documentElement.classList.add("dark");
@@ -182,14 +192,14 @@ function studentView(hash) {
   if (hash.startsWith("#/buy/")) {
     const id = Number(hash.split("/")[2]);
     const l = (H.lessons || []).find((x) => x.id === id) || {};
-    const plans = (H.plans || []).filter((p) => p.state !== "approved");
+    const plans = (H.courses || []).filter((p) => p.state !== "approved" && p.kind !== "lesson" && (p.lessons || []).includes(l.id));
     const pays = H.my_pays || [];
     const statusMap = { pending: ["قيد المراجعة", "warn"], approved: ["مقبول", "ok"], rejected: ["مرفوض", "err"] };
     return studentShell(`<div class="col"><h1>الشراء والدفع</h1>
       <div class="card col"><h3>نوع الاشتراك</h3>
         <div class="grid g3">
           <label class="opt"><input type="radio" name="buykind" value="lesson" checked onchange="buyKind()"> <span>حصة</span><strong class="mono">${Number(l.price) > 0 ? money(l.price) : "غير محدد"}</strong></label>
-          ${plans.map((p) => `<label class="opt"><input type="radio" name="buykind" value="plan:${p.id}" onchange="buyKind()"> <span>${esc(p.title)}</span><strong class="mono">${money(p.price)}</strong></label>`).join("")}
+          ${plans.map((p) => `<label class="opt"><input type="radio" name="buykind" value="course:${p.id}" onchange="buyKind()"> <span>${esc(p.title)} (${KIND_LABEL[p.kind] || "كورس"})</span><strong class="mono">${money(p.price)}</strong></label>`).join("")}
         </div>
         <div class="muted small" id="buywhat">${esc(l.title || "الحصة")}</div>
       </div>
@@ -202,7 +212,7 @@ function studentView(hash) {
         <div class="card flat col" style="gap:4px"><div class="muted small">حوّل على الأرقام دي وبعدين ارفع صورة الإيصال:</div>
           <div class="mono small" style="white-space:pre-line">${esc(H.numbers)}</div></div>
         <label class="field"><span>الرقم أو الحساب اللي حوّلت منه</span><input class="input mono" id="pay_sender" inputmode="tel"></label>
-        <label class="field"><span>صورة إيصال التحويل (PNG أو JPG، أقل من 2 ميجا)</span><input class="input" type="file" id="pay_img" accept="image/png,image/jpeg"></label>
+        <label class="field"><span>صورة إيصال التحويل (PNG أو JPG، أقل من 2 ميجا)</span>${filePick("pay_img", "image/png,image/jpeg")}</label>
         <button class="btn btn-primary" onclick="submitBuy(${id})">إرسال طلب الدفع</button>
         <div id="paymsg"></div>
       </div>` : `<div class="card col"><h3>وسيلة الدفع</h3><div class="empty">التحصيل مش متاح دلوقتي، تواصل مع المدرس</div></div>`}
@@ -283,14 +293,14 @@ function studentView(hash) {
   if (hash.startsWith("#/buy/")) {
     const id = Number(hash.split("/")[2]);
     const l = (H.lessons || []).find((x) => x.id === id) || {};
-    const plans = (H.plans || []).filter((p) => p.state !== "approved");
+    const plans = (H.courses || []).filter((p) => p.state !== "approved" && p.kind !== "lesson" && (p.lessons || []).includes(l.id));
     const pays = H.my_pays || [];
     const statusMap = { pending: ["قيد المراجعة", "warn"], approved: ["مقبول", "ok"], rejected: ["مرفوض", "err"] };
     return studentShell(`<div class="col"><h1>الشراء والدفع</h1>
       <div class="card col"><h3>نوع الاشتراك</h3>
         <div class="grid g3">
           <label class="opt"><input type="radio" name="buykind" value="lesson" checked onchange="buyKind()"> <span>حصة</span><strong class="mono">${Number(l.price) > 0 ? money(l.price) : "غير محدد"}</strong></label>
-          ${plans.map((p) => `<label class="opt"><input type="radio" name="buykind" value="plan:${p.id}" onchange="buyKind()"> <span>${esc(p.title)}</span><strong class="mono">${money(p.price)}</strong></label>`).join("")}
+          ${plans.map((p) => `<label class="opt"><input type="radio" name="buykind" value="course:${p.id}" onchange="buyKind()"> <span>${esc(p.title)} (${KIND_LABEL[p.kind] || "كورس"})</span><strong class="mono">${money(p.price)}</strong></label>`).join("")}
         </div>
         <div class="muted small" id="buywhat">${esc(l.title || "الحصة")}</div>
       </div>
@@ -303,7 +313,7 @@ function studentView(hash) {
         <div class="card flat col" style="gap:4px"><div class="muted small">حوّل على الأرقام دي وبعدين ارفع صورة الإيصال:</div>
           <div class="mono small" style="white-space:pre-line">${esc(H.numbers)}</div></div>
         <label class="field"><span>الرقم أو الحساب اللي حوّلت منه</span><input class="input mono" id="pay_sender" inputmode="tel"></label>
-        <label class="field"><span>صورة إيصال التحويل (PNG أو JPG، أقل من 2 ميجا)</span><input class="input" type="file" id="pay_img" accept="image/png,image/jpeg"></label>
+        <label class="field"><span>صورة إيصال التحويل (PNG أو JPG، أقل من 2 ميجا)</span>${filePick("pay_img", "image/png,image/jpeg")}</label>
         <button class="btn btn-primary" onclick="submitBuy(${id})">إرسال طلب الدفع</button>
         <div id="paymsg"></div>
       </div>` : `<div class="card col"><h3>وسيلة الدفع</h3><div class="empty">التحصيل مش متاح دلوقتي، تواصل مع المدرس</div></div>`}
@@ -331,13 +341,13 @@ function studentView(hash) {
     <div><h1>أهلاً ${esc((H.name || "").split(" ")[0])}</h1><p class="muted">الصف ${H.grade === 3 ? "الثالث" : H.grade === 2 ? "الثاني" : "الأول"} الثانوي</p></div>
     <div class="grid g3"><div class="stat"><div class="k">${open}</div><div class="l">حصص متاحة</div></div>
       <div class="stat"><div class="k">${H.rank ? `<span dir="ltr">#${H.rank}</span>` : "—"}</div><div class="l">ترتيبك</div></div>
-      <div class="stat"><div class="k">${(H.plans || []).length}</div><div class="l">اشتراكات</div></div></div>
+      <div class="stat"><div class="k">${(H.courses || []).filter((c) => c.kind !== "lesson").length}</div><div class="l">كورسات</div></div></div>
     <div class="card col"><div class="row between"><h3>تفعيل كود</h3></div>
       <div class="row" style="gap:8px"><input class="input mono" id="codeVal" placeholder="MN-XXXXXXXXXX"><button class="btn btn-primary" onclick="redeem()">تفعيل</button></div></div>
     <h2>الحصص</h2><div class="col">${lessons.map(lessonCard).join("") || '<div class="empty">لا توجد حصص لصفك بعد</div>'}</div>
-    ${(H.plans || []).length ? `<h2>الاشتراكات</h2><div class="grid g2">${H.plans.map((p) => `<div class="card col"><h3>${esc(p.title)}</h3>
-      <p class="muted small">${p.count} حصة — ${money(p.price)}</p>
-      ${p.state === "approved" ? '<span class="badge ok">مشترك</span>' : p.state ? '<span class="badge warn">تحت المراجعة</span>' : `<button class="btn btn-amber btn-sm" onclick="payPlan(${p.id}, ${p.price})">اشترك</button>`}</div>`).join("")}</div>` : ""}
+    ${(H.courses || []).filter((c) => c.kind !== "lesson").length ? `<h2>الكورسات والاشتراكات</h2><div class="grid g2">${(H.courses || []).filter((c) => c.kind !== "lesson").map((p) => `<div class="card col"><h3>${esc(p.title)}</h3>
+      <p class="muted small">${KIND_LABEL[p.kind] || "كورس"} — ${p.count} حصة — ${Number(p.price) > 0 ? money(p.price) : "السعر مش محدد"}</p>
+      ${p.state === "approved" ? '<span class="badge ok">مشترك</span>' : p.state ? '<span class="badge warn">تحت المراجعة</span>' : (Number(p.price) > 0 ? `<button class="btn btn-amber btn-sm" onclick="payCourse(${p.id}, ${p.price})">اشترك</button>` : '<span class="badge">السعر مش محدد</span>')}</div>`).join("")}</div>` : ""}
   </div>`, hash.startsWith("#/lessons") ? "#/lessons" : "#/");
 }
 
@@ -432,36 +442,79 @@ function codesTab() {
         <td class="small">${c.used_name ? esc(c.used_name) + ' <span class="mono muted">' + esc(c.used_phone || "") + '</span>' : "—"}</td></tr>`).join("") || '<tr><td colspan="4" class="center muted">مفيش أكواد لسه</td></tr>'}
     </tbody></table></div>`;
 }
+const KIND_LABEL = { lesson: "حصة منفردة", month: "شهر", course: "كورس" };
+function courseLessonsBox(kind, grade, sel) {
+  if (kind === "lesson") return '<p class="muted small">الحصة المنفردة حصة واحدة — الفيديو والامتحان بتتظبط من تبويب «الامتحانات والواجبات».</p>';
+  const ls = (H.lessons || []).filter((l) => Number(l.grade) === Number(grade));
+  const picked = new Set(sel || []);
+  return `<div class="muted small">حصص ${KIND_LABEL[kind] || "الكورس"}</div>
+    <div class="col" style="gap:6px;max-height:240px;overflow:auto">${ls.map((l) => `<label class="row small" style="gap:6px"><input type="checkbox" class="cr_l" value="${l.id}" ${picked.has(l.id) ? "checked" : ""}> ${esc(l.title)}</label>`).join("") || '<span class="muted small">مفيش حصص للصف ده</span>'}</div>`;
+}
+window.courseKind = () => {
+  const box = $("#cr_lessons_box"); if (!box) return;
+  box.innerHTML = courseLessonsBox($("#cr_kind").value, Number($("#cr_grade").value), []);
+};
+window.editCourse = (id) => {
+  const c = (H.courses || []).find((x) => x.id === id);
+  if (!c) return;
+  window.EDIT_COURSE = { id: c.id, kind: c.kind, grade: c.grade, title: c.title, price: c.price, days: c.days, free: c.free, lessons: c.lessons || [] };
+  render();
+};
+window.cancelCourse = () => { window.EDIT_COURSE = null; render(); };
+window.saveCourse = async () => {
+  const ed = window.EDIT_COURSE || {};
+  const body = { kind: $("#cr_kind").value, grade: Number($("#cr_grade").value), title: $("#cr_title").value,
+    price: Number($("#cr_price").value || 0), days: Number($("#cr_days").value || 30), free: $("#cr_free").checked,
+    lessons: $$(".cr_l").filter((x) => x.checked).map((x) => Number(x.value)) };
+  if (ed.id) body.id = ed.id;
+  try { await call("course_save", body); window.EDIT_COURSE = null; toast("تم الحفظ"); await reload(); }
+  catch (e) { $("#crmsg").innerHTML = '<div class="err">' + esc(e.message) + "</div>"; }
+};
 function contentTab() {
-  const all = H.lessons || [];
-  const list = CURGRADE ? all.filter((l) => Number(l.grade) === CURGRADE) : all;
-  const ex = H.exam_info || {};
+  const all = H.courses || [];
+  const list = CURGRADE ? all.filter((c) => Number(c.grade) === CURGRADE) : all;
+  const ed = window.EDIT_COURSE || {};
+  const kind = ed.kind || "lesson";
+  const grade = ed.grade || 3;
   return `<h1>الكورسات والحصص</h1>
     <div class="row wrap" style="gap:8px;margin-bottom:14px">
       ${[[0, "الكل"], [3, "الصف الثالث"], [2, "الصف الثاني"], [1, "الصف الأول"]].map(([g, l]) => `<button class="btn ${CURGRADE === g ? "btn-primary" : "btn-outline"} btn-sm" onclick="setGrade(${g})">${l}</button>`).join("")}
     </div>
-    <div class="table-wrap"><table><thead><tr><th>العنوان</th><th>الصف</th><th>النوع</th><th>السعر</th><th>مدة الإتاحة</th><th>امتحان</th><th>إجراءات</th></tr></thead><tbody>
-      ${list.map((l) => `<tr><td>${esc(l.title)}</td><td class="mono">${l.grade}</td>
-        <td>${l.free ? '<span class="badge ok">مجاني</span>' : '<span class="badge">مدفوع</span>'}</td>
-        <td class="mono">${l.free ? "مجاني" : (Number(l.price) > 0 ? money(l.price) : '<span class="muted">غير محدد</span>')}</td>
-        <td class="small">${l.days || 30} يوماً من التفعيل</td>
-        <td class="small">${ex[l.id] ? ex[l.id].q + " سؤال • نجاح " + ex[l.id].pass + "%" : '<span class="muted">مفيش</span>'}</td>
+    <div class="table-wrap"><table><thead><tr><th>العنوان</th><th>الصف</th><th>النوع</th><th>الحالة السعرية</th><th>السعر</th><th>مدة الإتاحة</th><th>حصص</th><th>إجراء</th></tr></thead><tbody>
+      ${list.map((c) => `<tr><td>${esc(c.title)}</td><td class="mono">${c.grade}</td>
+        <td>${KIND_LABEL[c.kind] || "كورس"}</td>
+        <td>${c.free ? '<span class="badge ok">مجاني</span>' : '<span class="badge">مدفوع</span>'}</td>
+        <td class="mono">${c.free ? "مجاني" : (Number(c.price) > 0 ? money(c.price) : '<span class="muted">غير محدد</span>')}</td>
+        <td class="small">${c.kind === "lesson" && c.free ? "مفتوح طوال العام" : (c.days || 30) + " يوماً من التفعيل"}</td>
+        <td class="mono">${c.count || 0}</td>
         <td><div class="row" style="gap:6px;flex-wrap:wrap">
-          <button class="btn btn-outline btn-sm" onclick="editPrice(${l.id})">سعر</button>
-          <button class="btn btn-outline btn-sm" onclick="editDays(${l.id})">مدة</button>
-          <button class="btn btn-outline btn-sm" onclick="editExam(${l.id})">امتحان</button>
-          <button class="btn btn-danger btn-sm" onclick="delLesson(${l.id})">حذف</button></div></td></tr>`).join("") || '<tr><td colspan="7" class="center muted">مفيش حصص</td></tr>'}
+          <button class="btn btn-outline btn-sm" onclick="editCourse(${c.id})">تعديل</button>
+          ${c.legacy_lesson ? `<button class="btn btn-outline btn-sm" onclick="editExam(${c.legacy_lesson})">امتحان</button>` : ""}
+          ${c.legacy_lesson ? `<button class="btn btn-danger btn-sm" onclick="delLesson(${c.legacy_lesson})">حذف</button>` : ""}
+        </div></td></tr>`).join("") || '<tr><td colspan="8" class="center muted">مفيش كورسات لسه</td></tr>'}
     </tbody></table></div>
-    <h2>إضافة حصة</h2>
+    <h2>${ed.id ? "تعديل: " + esc(ed.title || "") : "إضافة كورس / حصة"}</h2>
     <div class="grid g2">
-      <div class="card col"><h3>حصة جديدة</h3>
-        <label class="field"><span>الصف</span><select id="l_grade"><option value="3">الثالث الثانوي</option><option value="2">الثاني الثانوي</option><option value="1">الأول الثانوي</option></select></label>
-        <label class="field"><span>العنوان</span><input class="input" id="l_title"></label>
-        <label class="field"><span>رابط الفيديو (تضمين)</span><input class="input mono" id="l_video" placeholder="https://www.youtube.com/embed/..."></label>
-        <label class="row small" style="gap:6px"><input type="checkbox" id="l_free"> حصة مجانية</label>
-        <button class="btn btn-primary" onclick="addLesson()">إضافة</button></div>
+      <div class="card col">
+        <label class="field"><span>النوع</span><select id="cr_kind" onchange="courseKind()">
+          ${[["lesson", "حصة منفردة"], ["month", "شهر"], ["course", "كورس"]].map(([k, l]) => `<option value="${k}" ${kind === k ? "selected" : ""}>${l}</option>`).join("")}
+        </select></label>
+        <label class="field"><span>الصف</span><select id="cr_grade" onchange="courseKind()">
+          ${[[3, "الثالث الثانوي"], [2, "الثاني الثانوي"], [1, "الأول الثانوي"]].map(([g, l]) => `<option value="${g}" ${Number(grade) === g ? "selected" : ""}>${l}</option>`).join("")}
+        </select></label>
+        <label class="field"><span>العنوان</span><input class="input" id="cr_title" value="${esc(ed.title || "")}"></label>
+        <label class="field"><span>السعر (0 = غير محدد)</span><input class="input mono" id="cr_price" type="number" value="${ed.price ?? 0}"></label>
+        <label class="field"><span>مدة الإتاحة بالأيام</span><input class="input mono" id="cr_days" type="number" value="${ed.days ?? 30}"></label>
+        <label class="row small" style="gap:6px"><input type="checkbox" id="cr_free" ${ed.free ? "checked" : ""}> مجاني</label>
+        <div id="cr_lessons_box" class="col" style="gap:6px">${courseLessonsBox(kind, grade, ed.lessons)}</div>
+        <div class="row" style="gap:8px">
+          <button class="btn btn-primary" onclick="saveCourse()">${ed.id ? "حفظ التعديل" : "إضافة"}</button>
+          ${ed.id ? '<button class="btn btn-outline" onclick="cancelCourse()">إلغاء</button>' : ""}
+        </div>
+        <div id="crmsg"></div>
+      </div>
       <div class="card col"><h3>أكواد تفعيل</h3>
-        <label class="field"><span>الحصة</span><select id="c_lesson">${all.map((l) => `<option value="${l.id}">${esc(l.title)}</option>`).join("")}</select></label>
+        <label class="field"><span>الحصة</span><select id="c_lesson">${(H.lessons || []).map((l) => `<option value="${l.id}">${esc(l.title)}</option>`).join("")}</select></label>
         <label class="field"><span>العدد</span><input class="input mono" id="c_count" type="number" value="10"></label>
         <button class="btn btn-primary" onclick="genCodes()">توليد</button><div id="codesOut"></div></div>
     </div>`;
@@ -498,7 +551,7 @@ function settingsTab() {
     <div class="card col"><h3>شعار المنصة</h3>
       <p class="muted small">PNG أو JPG أو WebP، أقصى حجم 200 كيلوبايت. الشعار بيتخزن جوه قاعدة البيانات، فبيفضل زي ما هو بعد أي تحديث للسيرفر.</p>
       ${H.logo ? `<img class="logo-preview" src="${esc(H.logo)}" alt="الشعار الحالي">` : '<div class="muted small">مفيش شعار مرفوع دلوقتي — بيتعرض حرف «م» بدلًا منه.</div>'}
-      <label class="field"><span>اختار صورة الشعار</span><input class="input" type="file" id="s_logo" accept="image/png,image/jpeg,image/webp"></label>
+      <label class="field"><span>صورة الشعار</span>${filePick("s_logo", "image/png,image/jpeg,image/webp")}</label>
       <div class="row" style="gap:8px">
         <button class="btn btn-primary" onclick="saveLogo()">حفظ الشعار</button>
         ${H.logo ? '<button class="btn btn-outline" onclick="clearLogo()">إزالة الشعار</button>' : ''}
@@ -652,17 +705,18 @@ window.payForm = async (lesson, price) => {
   box.innerHTML = `<div class="card col"><h3>ادفع ${money(price)}</h3><p class="muted small">حوّل على: ${esc(H.numbers || "—")}</p>
     <label class="field"><span>الوسيلة</span><select id="pay_method"><option value="InstaPay">إنستاباي</option><option value="Vodafone Cash">فودافون كاش</option><option value="Fawry">فوري</option></select></label>
     <label class="field"><span>رقم أو حساب المحوّل منه</span><input class="input mono" id="pay_sender"></label>
-    <label class="field"><span>صورة الإيصال</span><input class="input" type="file" id="pay_img" accept="image/png,image/jpeg"></label>
-    <button class="btn btn-primary" onclick="submitPay(${lesson}, 'lesson')">إرسال</button><button class="btn btn-ghost btn-sm" onclick="closeModal()">إلغاء</button></div>`;
+    <label class="field"><span>صورة الإيصال</span>${filePick("pay_img", "image/png,image/jpeg")}</label>
+    <button class="btn btn-primary" onclick="submitPay(${lesson}, ${lesson < 0 ? "'course'" : "'lesson'"})">إرسال</button><button class="btn btn-ghost btn-sm" onclick="closeModal()">إلغاء</button></div>`;
   document.body.appendChild(box);
 };
 window.payPlan = async (plan, price) => { await window.payForm(-plan, price); };
+window.payCourse = async (course, price) => { await window.payForm(-course, price); };
 window.submitPay = async (id, kind) => {
   const f = $("#pay_img").files[0]; if (!f) return toast("ارفع صورة الإيصال");
   if (f.size > 2_000_000) return toast("الصورة أكبر من 2 ميجا");
   const img = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(f); });
   const payload = { method: $("#pay_method").value, sender: $("#pay_sender").value, img };
-  if (kind === "lesson") payload.lesson = id; else payload.plan = -id;
+  if (kind === "lesson") payload.lesson = id; else if (kind === "course") payload.course = -id; else payload.plan = -id;
   try { await call("pay", payload); closeModal(); toast("تم إرسال الطلب"); await reload(); } catch (e) { toast(e.message); }
 };
 
@@ -672,8 +726,8 @@ window.buyKind = () => {
   const box = document.getElementById("buywhat");
   if (!v || !box) return;
   if (v.value === "lesson") { box.textContent = "الحصة الحالية"; return; }
-  const p = (H.plans || []).find((x) => "plan:" + x.id === v.value);
-  box.textContent = p ? `${p.title} — ${p.count || 0} حصة` : "";
+  const p = (H.courses || []).find((x) => "course:" + x.id === v.value);
+  box.textContent = p ? `${p.title} — ${KIND_LABEL[p.kind] || "كورس"} — ${p.count || 0} حصة` : "";
 };
 window.submitBuy = async (id) => {
   const f = $("#pay_img").files[0]; if (!f) return toast("ارفع صورة الإيصال");
@@ -682,7 +736,7 @@ window.submitBuy = async (id) => {
   const m = document.querySelector('input[name="pay_method"]:checked');
   const img = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(f); });
   const payload = { method: m ? m.value : "InstaPay", sender: $("#pay_sender").value, img };
-  if (v === "lesson") payload.lesson = id; else payload.plan = Number(v.split(":")[1]);
+  if (v === "lesson") payload.lesson = id; else payload.course = Number(v.split(":")[1]);
   try { await call("pay", payload); toast("تم إرسال الطلب — مستني مراجعة المدرس"); await reload(); } catch (e) { $("#paymsg").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
 };
 window.doRedeem = async (id) => {
