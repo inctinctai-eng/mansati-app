@@ -1248,11 +1248,20 @@ window.redeem = async () => { try { await call("redeem", { code: $("#codeVal").v
 window.orderBooklet = async (id) => { const a = prompt("العنوان بالتفصيل"); if (!a) return; try { await call("buy", { booklet: id, address: a }); toast("تم الطلب"); await reload(); } catch (e) { toast(e.message); } };
 window.openLesson = async (lesson) => {
   const box = document.getElementById("openBox"); if (!box) return;
+  const k = "mns_open_" + lesson;
+  if (Date.now() - Number(sessionStorage.getItem(k) || 0) < 60000) {
+    box.innerHTML = sessionStorage.getItem(k + "_msg") || "";
+    return;
+  }
   try {
     const r = await call("open_lesson", { lesson });
-    if (r.ok) { box.innerHTML = `<div class="muted small">فتحت الحصة ${r.used} من ${r.limit} مرات</div>`; return; }
-    box.innerHTML = `<div class="err">فتحت الحصة ${r.limit} مرات وخلص حدّك. كلّم المدرس يفتحهالك تاني.</div>`;
-    const pl = document.querySelector(".player"); if (pl) pl.innerHTML = '<div class="empty">الحصة مقفولة لحد ما المدرس يفتحهالك تاني</div>';
+    let html, blocked = false;
+    if (r.ok) html = `<div class="muted small">فتحت الحصة ${r.used} من ${r.limit} مرات</div>`;
+    else { blocked = true; html = `<div class="err">فتحت الحصة ${r.limit} مرات وخلص حدّك. كلّم المدرس يفتحهالك تاني.</div>`; }
+    box.innerHTML = html;
+    sessionStorage.setItem(k, String(Date.now()));
+    sessionStorage.setItem(k + "_msg", html);
+    if (blocked) { const pl = document.querySelector(".player"); if (pl) pl.innerHTML = '<div class="empty">الحصة مقفولة لحد ما المدرس يفتحهالك تاني</div>'; }
   } catch (e) { box.innerHTML = ""; }
 };
 window.getPdf = async (lesson) => { try { const r = await call("getpdf", { lesson }); const a = document.createElement("a"); a.href = r.data; a.download = "lesson.pdf"; a.click(); } catch (e) { toast(e.message); } };
