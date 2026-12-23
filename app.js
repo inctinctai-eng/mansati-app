@@ -233,7 +233,9 @@ async function loadReview() {
               <span class="badge ${full ? "ok" : "warn"}">${q.got === null || q.got === undefined ? "بيتصحح" : q.got + " من " + q.p}</span></div>
             <div style="white-space:pre-wrap;font-weight:600">${esc(q.t)}</div>
             <div class="muted small">إجابتك</div>
-            <div class="answer-box" style="white-space:pre-wrap">${esc(q.text || "")}</div>
+            ${q.text ? `<div class="answer-box" style="white-space:pre-wrap">${esc(q.text)}</div>` : ""}
+            ${(q.imgs || []).length ? `<div class="col" style="gap:6px">${q.imgs.map((id, k) => `<a href="/qfile/${id}" target="_blank" rel="noopener"><img class="essay-img" src="/qfile/${id}" alt="صورة إجابة الطالب ${k + 1}"></a>`).join("")}</div>` : ""}
+            ${!q.text && !(q.imgs || []).length ? '<div class="muted small">مفيش إجابة مرفوعة للسؤال ده.</div>' : ""}
             ${q.note ? `<div class="small">ملاحظة المدرس: ${esc(q.note)}</div>` : ""}
           </div>`;
         }
@@ -513,7 +515,7 @@ function studentView(hash) {
       ${Number(l.price) > 0 ? `<a class="btn btn-amber" href="#/buy/${l.id}">ادفع ${money(l.price)}</a>` : '<div class="muted small">السعر لسه مش محدد من المدرس</div>'}<a class="btn btn-outline" href="#/lessons">رجوع للحصص</a></div>`, "#/lessons");
     const ex = l.exam || {};
     const cta = ex.passed ? `<div class="okbox">نجحت في امتحان الحصة بنسبة ${ex.best}%</div>`
-      : ex.q && ex.q.length ? `<button class="btn btn-primary btn-block" onclick="takeExam(${l.id})">الانتقال إلى امتحان الحصة${ex.left != null ? " (" + ex.left + " محاولات)" : ""}</button>`
+      : ex.q && ex.q.length ? `<button class="btn btn-primary btn-block" onclick="takeExam(${l.id})">الانتقال إلى امتحان الحصة${ex.left != null ? " (" + ex.left + " محاولات)" : ""}${ex.minutes ? " • ⏱ " + ex.minutes + " دقيقة" : ""}</button>`
       : `<div class="muted small">مفيش امتحان على الحصة دي.</div>`;
     const hw = l.hw ? (l.hw.done
       ? `<div class="item"><span class="grow">واجب الحصة</span><span class="badge ${l.hw.done.mark == null ? "warn" : "ok"}">${l.hw.done.mark == null ? "مستني التصحيح" : l.hw.done.mark + "/100"}</span></div>`
@@ -655,7 +657,7 @@ function studentView(hash) {
       ${Number(l.price) > 0 ? `<a class="btn btn-amber" href="#/buy/${l.id}">ادفع ${money(l.price)}</a>` : '<div class="muted small">السعر لسه مش محدد من المدرس</div>'}<a class="btn btn-outline" href="#/lessons">رجوع للحصص</a></div>`, "#/lessons");
     const ex = l.exam || {};
     const cta = ex.passed ? `<div class="okbox">نجحت في امتحان الحصة بنسبة ${ex.best}%</div>`
-      : ex.q && ex.q.length ? `<button class="btn btn-primary btn-block" onclick="takeExam(${l.id})">الانتقال إلى امتحان الحصة${ex.left != null ? " (" + ex.left + " محاولات)" : ""}</button>`
+      : ex.q && ex.q.length ? `<button class="btn btn-primary btn-block" onclick="takeExam(${l.id})">الانتقال إلى امتحان الحصة${ex.left != null ? " (" + ex.left + " محاولات)" : ""}${ex.minutes ? " • ⏱ " + ex.minutes + " دقيقة" : ""}</button>`
       : `<div class="muted small">مفيش امتحان على الحصة دي.</div>`;
     const hw = l.hw ? (l.hw.done
       ? `<div class="item"><span class="grow">واجب الحصة</span><span class="badge ${l.hw.done.mark == null ? "warn" : "ok"}">${l.hw.done.mark == null ? "مستني التصحيح" : l.hw.done.mark + "/100"}</span></div>`
@@ -1384,8 +1386,10 @@ window.takeExam = async (lesson) => {
   const ex = l.exam;
   const box = document.createElement("div"); box.className = "modal"; box.id = "modal";
   const mins = ex.minutes || 0;
-  box.innerHTML = `<div class="card col"><div class="row between wrap"><h3>${esc(ex.title || l.title)}</h3>
-      ${mins ? `<span class="badge warn mono" id="exTimer">${mins}:00</span>` : ""}</div>
+  box.innerHTML = `<div class="card col"><div class="row between wrap" style="gap:8px">
+      <h3 style="margin:0">${esc(ex.title || l.title)}</h3>
+      ${mins ? `<span class="row" style="gap:6px;align-items:center"><span class="muted small">الوقت الباقي</span>
+        <span class="badge warn mono" id="exTimer" style="font-size:15px;padding:6px 10px">${mins}:00</span></span>` : ""}</div>
     <div id="exq" class="col">${ex.q.map((q, i) => `<div class="col" style="gap:6px"><strong>${esc(q.t)}</strong>
       ${q.type === "essay"
         ? `<textarea class="input" id="eq${i}" name="q${i}" rows="3" placeholder="اكتب إجابتك هنا (اختياري لو هترفع صورة)"></textarea>
@@ -1400,14 +1404,33 @@ window.takeExam = async (lesson) => {
       <button class="btn btn-ghost btn-sm" onclick="closeModal()">إلغاء</button></div></div>`;
   document.body.appendChild(box);
   if (mins) {
-    let left = mins * 60;
-    window._exTimer = setInterval(() => {
-      left -= 1;
+    // الموعد النهائي بيتحفظ، فلو الصفحة اتعملها تحديث العدّاد بيكمّل من حيث ما كان
+    const key = "mns_exdl_" + ((H && H.phone) || "") + "_" + lesson;
+    let deadline = Number(localStorage.getItem(key) || 0);
+    if (!deadline || deadline < Date.now() - 5000) {
+      deadline = Date.now() + mins * 60000;
+      localStorage.setItem(key, String(deadline));
+    }
+    const paintTimer = () => {
       const el = document.getElementById("exTimer");
-      if (!el) { clearInterval(window._exTimer); return; }
-      const m = Math.floor(Math.max(0, left) / 60), s2 = Math.max(0, left) % 60;
+      if (!el) { clearInterval(window._exTimer); return false; }
+      const left = Math.max(0, Math.round((deadline - Date.now()) / 1000));
+      const m = Math.floor(left / 60), s2 = left % 60;
       el.textContent = m + ":" + String(s2).padStart(2, "0");
-      if (left <= 0) { clearInterval(window._exTimer); toast("خلص الوقت — بيتم التسليم"); submitExam(lesson); }
+      el.classList.toggle("err", left <= 60);
+      el.classList.toggle("warn", left > 60);
+      return left;
+    };
+    paintTimer();
+    window._exTimer = setInterval(() => {
+      const left = paintTimer();
+      if (left === 0) {
+        clearInterval(window._exTimer);
+        window._exTimer = null;
+        localStorage.removeItem(key);
+        toast("خلص الوقت — بنسلّم إجاباتك");
+        submitExam(lesson, true);
+      }
     }, 1000);
   }
 };
@@ -1420,19 +1443,36 @@ window.pickEssayImg = (i, input) => {
   if (!["image/png", "image/jpeg"].includes(f.type)) { toast("PNG أو JPG بس"); input.value = ""; return; }
   if (f.size > 2 * 1024 * 1024) { toast("الصورة أكبر من ٢ ميجا"); input.value = ""; return; }
   const r = new FileReader();
-  r.onload = () => { window._essayImgs[i] = r.result; if (prev) { prev.src = r.result; prev.style.display = "block"; } if (txt) txt.textContent = f.name; };
+  r.onload = () => {
+    const im = new Image();
+    im.onload = () => {
+      const cap = 1600;
+      let w = im.width, h = im.height;
+      if (w > cap || h > cap) { const k = cap / Math.max(w, h); w = Math.round(w * k); h = Math.round(h * k); }
+      const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+      cv.getContext("2d").drawImage(im, 0, 0, w, h);
+      let out = cv.toDataURL("image/jpeg", 0.82);
+      if (out.length > 2_600_000) out = cv.toDataURL("image/jpeg", 0.6);
+      window._essayImgs[i] = out;
+      if (prev) { prev.src = out; prev.style.display = "block"; }
+      if (txt) txt.textContent = f.name + " (اتضغطت)";
+    };
+    im.onerror = () => { toast("مش قادر أقرا الصورة"); input.value = ""; };
+    im.src = r.result;
+  };
   r.readAsDataURL(f);
 };
-window.submitExam = async (lesson) => {
+window.submitExam = async (lesson, timedOut) => {
   const l = (H.lessons || []).find((x) => x.id === lesson);
   const d = { lesson };
   if (window._exTimer) { clearInterval(window._exTimer); window._exTimer = null; }
+  try { localStorage.removeItem("mns_exdl_" + ((H && H.phone) || "") + "_" + lesson); } catch (e) {}
   l.exam.q.forEach((q, i) => {
     if (q.type === "essay") {
       const ta = document.getElementById("eq" + i); if (ta) d["q" + i] = ta.value;
       const img = (window._essayImgs || {})[i];
       if (img) d["img" + i] = img;
-      if (!(ta && ta.value.trim()) && !img) { toast("اكتب إجابة أو ارفع صورة للسؤال " + (i + 1)); d.__missing = true; }
+      if (!timedOut && !(ta && ta.value.trim()) && !img) { toast("اكتب إجابة أو ارفع صورة للسؤال " + (i + 1)); d.__missing = true; }
     }
     else { const el = $(`input[name="q${i}"]:checked`); if (el) d["q" + i] = el.value; }
   });

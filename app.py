@@ -9,7 +9,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get('DB', os.path.join(HERE, 'data.db'))
 FILES = os.environ.get('FILES', os.path.join(HERE, 'files'))
 SESSION_DAYS = 30
-MAX_BODY = {'/api/pay': 3_000_000, '/api/pdf': 8_000_000, '/api/logo': 500_000, '/api/hero_photo': 900_000, '/api/ask': 3_000_000}
+MAX_BODY = {'/api/pay': 3_000_000, '/api/pdf': 8_000_000, '/api/logo': 500_000, '/api/hero_photo': 900_000, '/api/ask': 3_000_000,
+            '/api/submit': 12_000_000, '/api/chat': 6_000_000}
 DEFAULT_MAX = 20_000
 
 def db():
@@ -1007,6 +1008,7 @@ def api(c, path, d, u, ip=''):
                 item['mark'] = e.get('mark')
                 item['note'] = e.get('note', '')
                 item['got'] = round((e.get('mark') or 0) / 100 * p, 2) if e.get('mark') is not None else None
+                item['imgs'] = [r[0] for r in c.execute('select id from essay_imgs where essay=?', (e.get('id'),))] if e.get('id') else []
             else:
                 opts = q.get('o') or []
                 ci = int(q.get('c', 0) or 0)
