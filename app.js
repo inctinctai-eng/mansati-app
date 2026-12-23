@@ -91,7 +91,7 @@ function publicView() {
         <h1>${esc(teacher)}</h1>
         <p class="hero-tag">${esc(P.tagline || "")}</p>
         <p class="muted">${esc(P.sub || "")}</p>
-        <a class="btn btn-primary btn-block" href="#signup" onclick="document.getElementById('signup').scrollIntoView({behavior:'smooth'});return false;">سجل وخد أول خطوة</a>
+        <a class="btn btn-primary" style="align-self:flex-start;padding-inline:26px" href="#signup" onclick="document.getElementById('signup').scrollIntoView({behavior:'smooth'});return false;">سجل وخد أول خطوة</a>
       </div>
       ${P.photo
         ? `<div class="hero-photo"><img src="${esc(P.photo)}" alt="${esc(teacher)}"></div>`
