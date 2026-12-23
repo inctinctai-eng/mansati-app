@@ -1433,16 +1433,50 @@ async function loadResults() {
 /* ---------- admin: stats, exams, grading, codes, parents, notes, board, assistants ---------- */
 function statsTab() {
   const st = H.stats || { by_grade: {} };
+  const lessons = H.lessons || [];
+  const courses = (H.courses || []).filter((c) => c.kind !== "lesson");
+  const parts = H.lesson_items || [];
+  const grades = [3, 2, 1].map((g) => ({ g, n: (st.by_grade || {})[g] || 0 }));
+  const maxG = Math.max(1, ...grades.map((x) => x.n));
+  const content = [
+    { l: "حصص", n: lessons.length },
+    { l: "كورسات وباقات", n: courses.length },
+    { l: "أجزاء محاضرات", n: parts.length },
+    { l: "امتحانات", n: (H.exams || []).length || Object.keys(H.exam_info || {}).length },
+  ];
+  const maxC = Math.max(1, ...content.map((x) => x.n));
+  const recent = (H.pays || []).slice(0, 5);
+  const hero = [
+    { k: st.students || 0, l: "طالب مسجل", c: "var(--teal)" },
+    { k: money(st.revenue || 0), l: "إجمالي المحصّل", c: "var(--accent-2)" },
+    { k: st.pending || 0, l: "طلب دفع معلّق", c: "#F59E0B" },
+    { k: st.ungraded || 0, l: "مقالي مستني تصحيح", c: "#EC4899" },
+  ];
   return `<h1>الإحصائيات</h1>
-    <div class="grid g4">
-      <div class="stat"><div class="k">${st.students || 0}</div><div class="l">الطلاب</div></div>
-      <div class="stat"><div class="k">${money(st.revenue || 0)}</div><div class="l">إجمالي المحصّل</div></div>
-      <div class="stat"><div class="k">${st.pending || 0}</div><div class="l">طلبات دفع معلقة</div></div>
-      <div class="stat"><div class="k">${st.ungraded || 0}</div><div class="l">مقالي للتصحيح</div></div>
+    <div class="dash-hero">
+      ${hero.map((h) => `<div class="hero-stat" style="--c:${h.c}">
+        <div class="hs-num">${h.k}</div><div class="hs-lbl">${h.l}</div><span class="hs-bar"></span></div>`).join("")}
     </div>
-    <div class="card col" style="margin-top:16px"><h3>توزيع الطلاب على الصفوف</h3>
-      ${[3, 2, 1].map((g) => { const n = (st.by_grade || {})[g] || 0; const pct = st.students ? Math.round((n / st.students) * 100) : 0;
-        return `<div><div class="row between small"><span>الصف ${g}</span><span>${n} (${pct}%)</span></div><div class="progress"><i style="width:${pct}%"></i></div></div>`; }).join("")}</div>`;
+    <div class="grid g2" style="margin-top:18px">
+      <div class="card col"><div class="row between"><h3>الطلاب على الصفوف</h3><span class="badge">${st.students || 0} طالب</span></div>
+        ${grades.map((x) => `<div class="bar-row"><span class="bar-lbl">الصف ${x.g === 3 ? "الثالث" : x.g === 2 ? "الثاني" : "الأول"}</span>
+          <span class="bar-track"><i style="width:${Math.round((x.n / maxG) * 100)}%"></i></span>
+          <span class="bar-val mono">${x.n}</span></div>`).join("")}</div>
+      <div class="card col"><div class="row between"><h3>المحتوى على المنصة</h3><span class="badge">${lessons.length + courses.length} عنصر</span></div>
+        ${content.map((x) => `<div class="bar-row"><span class="bar-lbl">${x.l}</span>
+          <span class="bar-track alt"><i style="width:${Math.round((x.n / maxC) * 100)}%"></i></span>
+          <span class="bar-val mono">${x.n}</span></div>`).join("")}</div>
+    </div>
+    <div class="grid g2" style="margin-top:18px">
+      <div class="card col"><div class="row between"><h3>آخر طلبات الدفع</h3><a class="btn btn-outline btn-sm" href="#/admin/payments">كل الطلبات</a></div>
+        ${recent.length ? recent.map((p) => `<div class="item"><span class="grow"><strong>${esc(p.name || "")}</strong><div class="muted small">${esc(p.title || "")} • ${esc(p.method || "")}</div></span><span class="mono">${money(p.price || 0)}</span></div>`).join("") : '<p class="muted small">مفيش طلبات معلقة.</p>'}</div>
+      <div class="card col"><h3>التفاصيل</h3>
+        <div class="table-wrap"><table><tbody>
+          ${[["الطلاب", st.students || 0], ["المحصّل", money(st.revenue || 0)], ["طلبات دفع معلقة", st.pending || 0], ["مقالي مستني تصحيح", st.ungraded || 0],
+             ["حصص", lessons.length], ["كورسات وباقات", courses.length], ["أجزاء محاضرات", parts.length]]
+            .map(([l, v]) => `<tr><td>${l}</td><td class="mono">${v}</td></tr>`).join("")}
+        </tbody></table></div></div>
+    </div>`;
 }
 let CURGRADE = 0;
 window.setGrade = (g) => { CURGRADE = g; render(); };

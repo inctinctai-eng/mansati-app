@@ -254,3 +254,20 @@ html.dark .card.flat { background: linear-gradient(180deg, color-mix(in srgb, va
 aside.sidebar a.active { background: color-mix(in srgb, var(--teal) 14%, var(--surface)); }
 th { background: color-mix(in srgb, var(--teal) 7%, var(--surface-2)); }
 html.dark th { background: color-mix(in srgb, var(--teal) 12%, #141414); }
+
+/* ===== داشبورد الإحصائيات ===== */
+.dash-hero{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px}
+.hero-stat{position:relative;overflow:hidden;padding:22px 20px;border-radius:var(--radius-lg);
+  background:linear-gradient(160deg,color-mix(in srgb,var(--c) 14%,var(--surface)),var(--surface));
+  border:1px solid color-mix(in srgb,var(--c) 34%,var(--outline))}
+.hs-num{font-size:34px;font-weight:800;line-height:1.1;font-family:"IBM Plex Mono",monospace}
+.hs-lbl{color:var(--muted);font-size:13px;font-weight:600;margin-top:6px}
+.hs-bar{position:absolute;inset-inline-start:0;top:0;bottom:0;width:5px;background:var(--c)}
+html.dark .hero-stat{background:linear-gradient(160deg,color-mix(in srgb,var(--c) 22%,#0d0d0d),#0d0d0d);
+  border-color:color-mix(in srgb,var(--c) 42%,#2b2b2b)}
+.bar-row{display:grid;grid-template-columns:96px 1fr 44px;align-items:center;gap:10px;margin:8px 0}
+.bar-lbl{font-size:13px;color:var(--muted);font-weight:600}
+.bar-track{height:12px;border-radius:999px;background:var(--surface-3);overflow:hidden;display:block}
+.bar-track i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--teal),var(--accent-2))}
+.bar-track.alt i{background:linear-gradient(90deg,var(--accent-2),var(--accent-3))}
+.bar-val{font-size:13px;text-align:end}
