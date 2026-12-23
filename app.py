@@ -54,6 +54,15 @@ def init():
     c = db()
     try:
         c.executescript(SCHEMA)
+        # ترقية الجداول القديمة بدون فقدان بيانات
+        cols = {r['name'] for r in c.execute('pragma table_info(attempts)')}
+        for name, ddl in (('pending', 'integer default 0'), ('mcq', 'integer default 0'),
+                          ('essay_total', 'integer default 0'), ('total_marks', 'integer default 0')):
+            if name not in cols:
+                c.execute('alter table attempts add column %s %s' % (name, ddl))
+        ucols = {r['name'] for r in c.execute('pragma table_info(users)')}
+        if 'created_at' not in ucols:
+            c.execute('alter table users add column created_at integer')
         if not c.execute('select 1 from secret where k=?', ('nid_key',)).fetchone():
             c.execute('insert into secret(k,v) values(?,?)', ('nid_key', secrets.token_hex(32)))
         if not c.execute("select 1 from users where role='teacher'").fetchone():
