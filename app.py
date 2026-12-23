@@ -9,7 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get('DB', os.path.join(HERE, 'data.db'))
 FILES = os.environ.get('FILES', os.path.join(HERE, 'files'))
 SESSION_DAYS = 30
-MAX_BODY = {'/api/pay': 3_000_000, '/api/pdf': 8_000_000}
+MAX_BODY = {'/api/pay': 3_000_000, '/api/pdf': 8_000_000, '/api/logo': 500_000}
 DEFAULT_MAX = 20_000
 
 def db():
@@ -130,6 +130,7 @@ PERM_ACTIONS = {
     'lesson': 'content', 'delete_lesson': 'content', 'price': 'content', 'exam': 'content', 'homework': 'content', 'days': 'content', 'settings': 'content',
     'mark': 'content', 'pdf': 'content', 'booklet': 'content', 'order': 'content', 'codes': 'content', 'plan': 'content',
     'plan_add': 'content', 'assistant': 'students', 'remove_assistant': 'students', 'numbers': 'content',
+    'logo': 'content',
 }
 TEACHER_ONLY = {'apikey', 'chat', 'approve'}
 
@@ -345,7 +346,8 @@ def api(c, path, d, u, ip=''):
         out = {'name': u['name'], 'role': u['role'], 'perms': sorted(perms_of(c, u)) if staff else []}
         r = c.execute("select v from settings where k='numbers'").fetchone()
         out['numbers'] = r['v'] if r else ''
-        out['settings'] = {x['k']: x['v'] for x in c.execute("select k,v from settings where k in ('site_name','teacher_name','subject','vf_cash','instapay')")}
+        out['settings'] = {x['k']: x['v'] for x in c.execute("select k,v from settings where k in ('site_name','teacher_name','subject','vf_cash','instapay','logo')")}
+        out['logo'] = out['settings'].get('logo', '')
         if staff:
             out['lessons'] = [dict(r) for r in c.execute('select l.id,l.grade,l.title,l.free,l.days,coalesce(p.price,0) price from lessons l left join prices p on p.lesson=l.id order by l.grade,l.id')]
             out['plans'] = [dict(r) for r in c.execute('select * from plans')]
@@ -670,6 +672,25 @@ def api(c, path, d, u, ip=''):
     if path == 'numbers':
         c.execute("insert or replace into settings values('numbers',?)", (s('numbers')[:200],))
         return {}
+
+    if path == 'logo':
+        data = str(d.get('data') or '')
+        if not data:
+            c.execute("delete from settings where k='logo'")
+            audit(c, u, 'settings.logo.clear')
+            return {'logo': ''}
+        m = re.fullmatch(r'data:image/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)', data)
+        need(m, 'الشعار لازم يكون صورة PNG أو JPG أو WebP')
+        try:
+            raw = base64.b64decode(m.group(2) + '=' * (-len(m.group(2)) % 4))
+        except Exception:
+            raise Err('الصورة مش مقروءة، جرّب صورة تانية')
+        need(len(raw) <= 200 * 1024, 'حجم الشعار أكبر من 200 كيلوبايت')
+        kind = 'png' if raw[:8] == b'\x89PNG\r\n\x1a\n' else ('jpeg' if raw[:3] == b'\xff\xd8\xff' else ('webp' if raw[:4] == b'RIFF' and raw[8:12] == b'WEBP' else ''))
+        need(kind and kind == m.group(1).replace('jpg', 'jpeg'), 'الملف مش صورة صحيحة من النوع المدعوم')
+        c.execute("insert or replace into settings values('logo',?)", (data,))
+        audit(c, u, 'settings.logo')
+        return {'logo': data}
 
     if path == 'settings':
         allow = ('site_name', 'teacher_name', 'subject', 'vf_cash', 'instapay', 'numbers')

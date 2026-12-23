@@ -30,7 +30,10 @@ async function call(a, d = {}) {
 }
 
 /* ---------- shells ---------- */
-function brand() { return `<a class="brand" href="#/"><span class="logo">م</span><span>${esc(S.name)}</span></a>`; }
+function brand() {
+  const mark = (H && H.logo) ? `<img class="logo-img" src="${esc(H.logo)}" alt="شعار المنصة">` : `<span class="logo">م</span>`;
+  return `<a class="brand" href="#/">${mark}<span>${esc(S.name)}</span></a>`;
+}
 function topbar(right = "") {
   return `<header class="top"><div class="container">${brand()}<div class="spacer"></div>
     <button class="btn btn-ghost btn-sm" onclick="theme()">☾</button>${right}</div></header>`;
@@ -492,6 +495,15 @@ function settingsTab() {
       <p class="muted small">الأرقام دي اللي بتظهر للطالب في صفحة الشراء.</p>
       <label class="field"><span>الأرقام (فودافون كاش / إنستاباي)</span><textarea class="input" id="s_numbers" rows="3">${esc(H.numbers || "")}</textarea></label>
       <button class="btn btn-primary" onclick="saveNumbers()">حفظ الأرقام</button></div>
+    <div class="card col"><h3>شعار المنصة</h3>
+      <p class="muted small">PNG أو JPG أو WebP، أقصى حجم 200 كيلوبايت. الشعار بيتخزن جوه قاعدة البيانات، فبيفضل زي ما هو بعد أي تحديث للسيرفر.</p>
+      ${H.logo ? `<img class="logo-preview" src="${esc(H.logo)}" alt="الشعار الحالي">` : '<div class="muted small">مفيش شعار مرفوع دلوقتي — بيتعرض حرف «م» بدلًا منه.</div>'}
+      <label class="field"><span>اختار صورة الشعار</span><input class="input" type="file" id="s_logo" accept="image/png,image/jpeg,image/webp"></label>
+      <div class="row" style="gap:8px">
+        <button class="btn btn-primary" onclick="saveLogo()">حفظ الشعار</button>
+        ${H.logo ? '<button class="btn btn-outline" onclick="clearLogo()">إزالة الشعار</button>' : ''}
+      </div>
+      <div id="logomsg"></div></div>
     <div class="card col"><h3>كلمة مرور المدرس</h3>
       <label class="field"><span>كلمة المرور الحالية</span><input class="input" type="password" id="s_old"></label>
       <label class="field"><span>كلمة المرور الجديدة (10 حروف على الأقل)</span><input class="input" type="password" id="s_new"></label>
@@ -511,6 +523,22 @@ window.saveSettings = async () => {
                  vf_cash: $("#st_vf").value, instapay: $("#st_ip").value };
   try { await call("settings", body); toast("تم حفظ بيانات المنصة"); await reload(); }
   catch (e) { $("#stmsg").innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+};
+window.saveLogo = async () => {
+  const box = $("#logomsg"); box.innerHTML = "";
+  const f = ($("#s_logo").files || [])[0];
+  const fail = (m) => { box.innerHTML = '<div class="err">' + esc(m) + '</div>'; };
+  if (!f) return fail("اختار صورة الأول");
+  if (!["image/png", "image/jpeg", "image/webp"].includes(f.type)) return fail("الصورة لازم تكون PNG أو JPG أو WebP");
+  if (f.size > 200 * 1024) return fail("حجم الصورة " + Math.round(f.size / 1024) + " كيلوبايت — أقصى حجم 200 كيلوبايت");
+  let data = "";
+  try { data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error("مش قادر أقرا الصورة")); r.readAsDataURL(f); }); }
+  catch (e) { return fail(e.message); }
+  try { await call("logo", { data }); toast("تم حفظ الشعار"); await reload(); }
+  catch (e) { fail(e.message); }
+};
+window.clearLogo = async () => {
+  try { await call("logo", { data: "" }); toast("تمت إزالة الشعار"); await reload(); } catch (e) { toast(e.message); }
 };
 window.saveNumbers = async () => { try { await call("numbers", { numbers: $("#s_numbers").value }); toast("تم الحفظ"); await reload(); } catch (e) { toast(e.message); } };
 window.changeTeacherPass = async () => {

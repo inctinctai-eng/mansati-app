@@ -133,3 +133,7 @@ html.dark .chip.active{color:#003733}
 .opt strong{margin-inline-start:auto}
 .opt:has(input:checked){border-color:var(--teal);background:var(--surface-3)}
 .badge{white-space:nowrap}
+
+/* شعار المنصة */
+.logo-img{height:34px;width:auto;max-width:130px;object-fit:contain;display:block;border-radius:6px}
+.logo-preview{max-height:90px;max-width:220px;object-fit:contain;background:#fff;border:1px solid var(--outline);border-radius:8px;padding:6px}
