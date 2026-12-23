@@ -66,7 +66,7 @@ function topbar(right = "") {
   return `<header class="top"><div class="container">${brand()}<div class="spacer"></div>
     ${bell()}<button class="btn btn-ghost btn-sm" onclick="theme()" title="الوضع الليلي">${icon(document.documentElement.classList.contains("dark") ? "sun" : "moon", 18)}</button>${right}</div></header>`;
 }
-const STUDENT_NAV = [["#/", "الرئيسية", "⌂"], ["#/lessons", "حصصي", "▤"], ["#/results", "نتائجي", "◈"], ["#/board", "الأوائل", "★"], ["#/booklets", "المذكرات", "▣"], ["#/contact", "تواصل", "☎"], ["#/account", "حسابي", "☺"]];
+const STUDENT_NAV = [["#/", "الرئيسية", "⌂"], ["#/lessons", "كورساتي", "▤"], ["#/results", "نتائجي", "◈"], ["#/board", "الأوائل", "★"], ["#/booklets", "المذكرات", "▣"], ["#/contact", "تواصل", "☎"], ["#/account", "حسابي", "☺"]];
 function studentShell(inner, active) {
   return `${topbar(`<a class="row" href="#/account" style="gap:8px"><span class="avatar">${esc((H?.name || "؟")[0])}</span><span class="small" style="font-weight:700">${esc(H?.name || "")}</span></a>`)}
   <main><div class="container">${inner}</div></main>
@@ -554,7 +554,7 @@ function studentView(hash) {
       <div class="list">${ls.map((l) => `<div class="item">
         <div class="grow"><div class="t">${esc(l.title)}</div>
           <div class="muted small">${l.free ? "مجاني • " : ""}${l.exam && l.exam.passed ? "نجحت في امتحانها " + l.exam.best + "%" : l.open ? "مفتوحة — لسه محلتش امتحانها" : l.wait ? "مقفولة — انجح في امتحان الحصة السابقة" : l.pending ? "طلب الدفع تحت المراجعة" : "محتاجة دفع أو كود"}</div></div>
-        ${l.open ? `<a class="btn btn-primary btn-sm" href="#/lesson/${l.id}">مشاهدة</a>` : l.wait ? '<span class="badge warn">مقفولة</span>' : l.pending ? '<span class="badge warn">قيد المراجعة</span>' : `${Number(l.price) > 0 ? `<a class="btn btn-amber btn-sm" href="#/buy/${l.id}">ادفع ${money(l.price)}</a>` : '<span class="badge warn">السعر مش محدد</span>'}`}</div>`).join("") || '<div class="empty">مفيش حصص في الصف ده لسه</div>'}</div>
+        ${l.open ? `<a class="btn btn-primary btn-sm" href="#/lesson/${l.id}">مشاهدة</a>` : l.wait ? '<span class="badge warn">مقفولة</span>' : l.pending ? '<span class="badge warn">قيد المراجعة</span>' : `${Number(l.price) > 0 ? `<a class="btn btn-amber btn-sm" href="#/buy/${l.id}">ادفع ${money(l.price)}</a>` : '<span class="badge warn">السعر مش محدد</span>'}`}</div>`).join("") || '<div class="empty">مفيش كورسات في الصف ده لسه</div>'}</div>
     </div>`, "#/lessons");
   }
   if (hash.startsWith("#/lesson/")) {
@@ -692,7 +692,7 @@ function studentView(hash) {
       <div class="list">${ls.map((l) => `<div class="item">
         <div class="grow"><div class="t">${esc(l.title)}</div>
           <div class="muted small">${l.free ? "مجاني • " : ""}${l.exam && l.exam.passed ? "نجحت في امتحانها " + l.exam.best + "%" : l.open ? "مفتوحة — لسه محلتش امتحانها" : l.wait ? "مقفولة — انجح في امتحان الحصة السابقة" : l.pending ? "طلب الدفع تحت المراجعة" : "محتاجة دفع أو كود"}</div></div>
-        ${l.open ? `<a class="btn btn-primary btn-sm" href="#/lesson/${l.id}">مشاهدة</a>` : l.wait ? '<span class="badge warn">مقفولة</span>' : l.pending ? '<span class="badge warn">قيد المراجعة</span>' : `${Number(l.price) > 0 ? `<a class="btn btn-amber btn-sm" href="#/buy/${l.id}">ادفع ${money(l.price)}</a>` : '<span class="badge warn">السعر مش محدد</span>'}`}</div>`).join("") || '<div class="empty">مفيش حصص في الصف ده لسه</div>'}</div>
+        ${l.open ? `<a class="btn btn-primary btn-sm" href="#/lesson/${l.id}">مشاهدة</a>` : l.wait ? '<span class="badge warn">مقفولة</span>' : l.pending ? '<span class="badge warn">قيد المراجعة</span>' : `${Number(l.price) > 0 ? `<a class="btn btn-amber btn-sm" href="#/buy/${l.id}">ادفع ${money(l.price)}</a>` : '<span class="badge warn">السعر مش محدد</span>'}`}</div>`).join("") || '<div class="empty">مفيش كورسات في الصف ده لسه</div>'}</div>
     </div>`, "#/lessons");
   }
   if (hash.startsWith("#/lesson/")) {
