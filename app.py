@@ -420,7 +420,20 @@ def api(c, path, d, u, ip=''):
             why = json.loads(st.get('why_cards') or '[]')
         except Exception:
             why = []
-        return {'name': st.get('site_name') or 'منصتي', 'logo': st.get('logo') or '',
+        pk = []
+        for r in c.execute('''select cr.id,cr.grade,cr.title,cr.kind,cr.price,cr.days,cr.old_price,cr.offer_ends,cr.free,
+                                (select count(*) from course_lessons where course=cr.id) count
+                                from courses cr where cr.kind<>'lesson' order by cr.grade, cr.id'''):
+            x = dict(r)
+            nowp, oldp, ends = eff_price(x)
+            x['price'] = nowp
+            x['was'] = oldp
+            x['offer_ends'] = ends
+            x['lessons'] = [q[0] for q in c.execute('select lesson from course_lessons where course=?', (x['id'],))]
+            pk.append(x)
+        return {'packages': pk, 'numbers': st.get('numbers') or '',
+                'vf_cash': st.get('vf_cash') or '', 'instapay': st.get('instapay') or '',
+                'name': st.get('site_name') or 'منصتي', 'logo': st.get('logo') or '',
                 'photo': st.get('hero_photo') or '', 'teacher': st.get('teacher_name') or 'المدرس',
                 'subject': st.get('subject') or 'الفيزياء',
                 'tagline': st.get('hero_tagline') or 'رحلتك بتبدأ هنا — خُد أول خطوة وأنت واثق',

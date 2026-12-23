@@ -266,6 +266,24 @@ function supportBtn() {
   if (!first) return "";
   return `<a class="support-fab" href="${esc(first.url)}" target="_blank" rel="noopener" title="دعم فني">${icon("chat", 20)}<span>دعم</span></a>`;
 }
+const GRADE_LABEL = { 1: "أولى ثانوي", 2: "تانية ثانوي", 3: "تالتة ثانوي" };
+function pkgCard(x, student) {
+  const price = Number(x.price) || 0, was = Number(x.was) || 0;
+  const state = x.state;
+  return `<div class="card col" style="gap:8px">
+    <div class="row between"><strong>${esc(x.title)}</strong><span class="badge">${esc(GRADE_LABEL[x.grade] || ("صف " + x.grade))}</span></div>
+    <div class="muted small">${KIND_LABEL[x.kind] || "كورس"} • ${Number(x.count) || 0} حصة${x.days ? " • " + x.days + " يوم" : ""}</div>
+    <div class="row" style="gap:8px;align-items:baseline">
+      <strong class="mono" style="font-size:20px">${price > 0 ? money(price) : "السعر مش محدد"}</strong>
+      ${was > price ? `<span class="muted small" style="text-decoration:line-through">${money(was)}</span><span class="badge ok">عرض</span>` : ""}
+    </div>
+    ${student
+      ? (state === "approved" ? '<span class="badge ok">مشترك</span>'
+        : state ? '<span class="badge warn">تحت المراجعة</span>'
+        : price > 0 ? `<button class="btn btn-amber btn-sm" onclick="payCourse(${x.id}, ${price})">اشترك</button>` : '<span class="badge">السعر مش محدد</span>')
+      : `<button class="btn btn-outline btn-sm" onclick="document.getElementById('login').scrollIntoView({behavior:'smooth'})">اشترك</button>`}
+  </div>`;
+}
 function publicView() {
   const P = PUB || {};
   const name = P.name || S.name, teacher = P.teacher || "المدرس";
@@ -286,6 +304,12 @@ function publicView() {
         : `<div class="hero-photo ph"><div class="ph-avatar">${esc((String(teacher).replace(/^[^\s]+\s/, "") || "م")[0] || "م")}</div><div class="ph-name">${esc(teacher)}</div></div>`}
     </section>
     ${P.about ? `<section class="card col"><h2>عن ${esc(name)}</h2><p class="muted" style="white-space:pre-wrap;line-height:1.9">${esc(P.about)}</p></section>` : ""}
+    ${(P.packages || []).length ? `<section class="card col" id="packages"><h2>الباقات والأسعار</h2>
+      <p class="muted small">اختار الباقة اللي تناسبك — الدفع بإنستاباي أو فودافون كاش، وبعد التحويل ارفع صورة الإيصال من حسابك.</p>
+      <div class="grid g2">${(P.packages || []).map((x) => pkgCard(x, false)).join("")}</div>
+      ${(P.numbers || P.vf_cash || P.instapay) ? `<div class="card col" style="gap:6px"><h3>بيانات التحويل</h3>${P.instapay ? `<div class="row between"><span class="muted small">إنستاباي</span><span class="mono">${esc(P.instapay)}</span></div>` : ""}${P.vf_cash ? `<div class="row between"><span class="muted small">فودافون كاش</span><span class="mono">${esc(P.vf_cash)}</span></div>` : ""}${P.numbers ? `<div class="muted small" style="white-space:pre-wrap">${esc(P.numbers)}</div>` : ""}</div>` : `<p class="muted small">بيانات التحويل بتظهر هنا بعد ما المدرس يضيفها من الإعدادات.</p>`}
+      <button class="btn btn-primary" style="align-self:flex-start" onclick="document.getElementById('login').scrollIntoView({behavior:'smooth'})">سجل واشترك</button>
+    </section>` : ""}
     ${why.length ? `<section class="card col"><h2>ليه منصتنا؟</h2><div class="why-grid">${why.map((c, i) => `<div class="why-card"><div class="why-num">${i + 1}</div><div><strong>${esc(c.t || "")}</strong><p class="muted small">${esc(c.x || "")}</p></div></div>`).join("")}</div></section>` : ""}
     ${(P.video_on && P.video) ? `<div class="modal" id="intro"><div class="card col" style="max-width:820px;width:100%">
       <div class="row between"><h3>فيديو تعريفي</h3><button class="btn btn-ghost btn-sm" onclick="closeIntro()">✕</button></div>
@@ -604,6 +628,12 @@ function studentView(hash) {
   if (hash.startsWith("#/results")) {
     return studentShell(`<div class="col" id="resultsBox"><h1>النتائج والدرجات</h1><div class="muted">جارٍ التحميل…</div></div>`, "#/results");
   }
+  if (hash.startsWith("#/packages")) {
+    const pk = (H.courses || []).filter((c) => c.kind !== "lesson");
+    return studentShell(`<h1>الباقات والأسعار</h1>
+      <p class="muted">اختار الباقة، حوّل على إنستاباي أو فودافون كاش، وبعدها ارفع صورة الإيصال — المدرس بيراجعها ويفتحلك الحصص.</p>
+      <div class="grid g2">${pk.map((x) => pkgCard(x, true)).join("") || '<div class="empty">مفيش باقات لصفك لسه</div>'}</div>`, "#/packages");
+  }
   if (hash.startsWith("#/account")) {
     return studentShell(`<h1>حسابي</h1><div class="card col">
       <div class="grid g2"><div><span class="muted small">الاسم</span><div>${esc(H.name)}</div></div>
@@ -624,7 +654,7 @@ function studentView(hash) {
     <div class="card col"><div class="row between"><h3>تفعيل كود</h3></div>
       <div class="row" style="gap:8px"><input class="input mono" id="codeVal" placeholder="MN-XXXXXXXXXX"><button class="btn btn-primary" onclick="redeem()">تفعيل</button></div></div>
     <h2>الحصص</h2><div class="col">${lessons.map(lessonCard).join("") || '<div class="empty">لا توجد حصص لصفك بعد</div>'}</div>
-    ${(H.courses || []).filter((c) => c.kind !== "lesson").length ? `<h2>الكورسات والاشتراكات</h2><div class="grid g2">${(H.courses || []).filter((c) => c.kind !== "lesson").map((p) => `<div class="card col"><h3>${esc(p.title)}</h3>
+    ${(H.courses || []).filter((c) => c.kind !== "lesson").length ? `<div class="row between"><h2>الكورسات والاشتراكات</h2><a class="btn btn-outline btn-sm" href="#/packages">كل الباقات</a></div><div class="grid g2">${(H.courses || []).filter((c) => c.kind !== "lesson").map((p) => `<div class="card col"><h3>${esc(p.title)}</h3>
       <p class="muted small">${KIND_LABEL[p.kind] || "كورس"} — ${p.count} حصة — ${Number(p.price) > 0 ? money(p.price) : "السعر مش محدد"}</p>
       ${p.state === "approved" ? '<span class="badge ok">مشترك</span>' : p.state ? '<span class="badge warn">تحت المراجعة</span>' : (Number(p.price) > 0 ? `<button class="btn btn-amber btn-sm" onclick="payCourse(${p.id}, ${p.price})">اشترك</button>` : '<span class="badge">السعر مش محدد</span>')}</div>`).join("")}</div>` : ""}
   </div>`, hash.startsWith("#/lessons") ? "#/lessons" : "#/");
