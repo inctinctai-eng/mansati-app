@@ -1390,8 +1390,7 @@ window.takeExam = async (lesson) => {
   const mins = ex.minutes || 0;
   box.innerHTML = `<div class="card col"><div class="row between wrap" style="gap:8px">
       <h3 style="margin:0">${esc(ex.title || l.title)}</h3>
-      ${mins ? `<span class="row" style="gap:6px;align-items:center"><span class="muted small">الوقت الباقي</span>
-        <span class="badge warn mono" id="exTimer" style="font-size:15px;padding:6px 10px">${mins}:00</span></span>` : ""}</div>
+      ${mins ? `<span class="badge warn mono" id="exTimer" style="font-size:15px;padding:6px 10px">${mins}:00</span>` : ""}</div>
     <div id="exq" class="col">${ex.q.map((q, i) => `<div class="col" style="gap:6px"><strong>${esc(q.t)}</strong>
       ${q.type === "essay"
         ? `<textarea class="input" id="eq${i}" name="q${i}" rows="3" placeholder="اكتب إجابتك هنا (اختياري لو هترفع صورة)"></textarea>
@@ -1651,7 +1650,7 @@ function examsTab() {
         <label class="field"><span>الحصة</span><select id="e_lesson" onchange="loadExam()">${(H.lessons || []).map((l) => `<option value="${l.id}">${esc(l.title)}</option>`).join("")}</select></label>
         <div class="grid g2">
           <label class="field"><span>عنوان الامتحان</span><input class="input" id="e_title" placeholder="مثال: امتحان قانون أوم"></label>
-          <label class="field"><span>المدة (دقيقة — 0 يعني بدون مؤقت)</span><input class="input mono" id="e_minutes" type="number" value="0" min="0" max="240"></label>
+          <label class="field"><span>المدة (دقيقة — 0 = بدون وقت)</span><input class="input mono" id="e_minutes" type="number" value="0" min="0" max="240"></label>
         </div>
         <label class="field"><span>درجة النجاح %</span><input class="input mono" id="e_pass" type="number" value="60"></label>
         <div id="examBuilder" class="col" style="gap:10px"></div>
