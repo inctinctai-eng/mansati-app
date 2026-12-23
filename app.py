@@ -929,7 +929,7 @@ def api(c, path, d, u, ip=''):
             ok = str(ans[i]) == str(x.get('c'))
             if ok:
                 score += int(x.get('p', 1))
-            details.append({'q': x.get('t'), 'right': (x.get('o') or [''])[x.get('c', 0)] if x.get('o') else '', 'ok': ok, 'pick': (x.get('o') or [''])[int(ans[i])] if str(ans[i]).isdigit() and int(ans[i]) < len(x.get('o') or []) else ''})
+            details.append({'q': x.get('t'), 'right': '', 'ok': ok, 'pick': (x.get('o') or [''])[int(ans[i])] if str(ans[i]).isdigit() and int(ans[i]) < len(x.get('o') or []) else ''})
         pct = round(100 * score / total) if total else 0
         used += 1
         reveal = used >= lim
@@ -938,6 +938,7 @@ def api(c, path, d, u, ip=''):
         if reveal:
             for i, x in enumerate(qs):
                 details[i]['e'] = x.get('e', '')
+                details[i]['right'] = (x.get('o') or [''])[x.get('c', 0)] if x.get('o') else ''
         c.execute('insert into item_progress(user,item,lesson,done,score,at,tries) values(?,?,?,?,?,?,?) on conflict(user,item) do update set done=excluded.done,score=excluded.score,at=excluded.at,tries=excluded.tries',
                   (u['id'], iid, it['lesson'], done, pct, int(time.time()), used))
         return {'pct': pct, 'details': details, 'lock': bool(it['lock']), 'passed': passed,

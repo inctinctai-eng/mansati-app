@@ -208,7 +208,7 @@ window.submitQuiz = async (id, n) => {
     const r = await call("item_submit", { item: id, answers });
     document.getElementById("quizOut").innerHTML = `<div class="card col" style="gap:8px">
       <h3>نتيجتك: ${r.pct}%</h3>
-      ${(r.details || []).map((d, i) => `<div class="small" style="white-space:pre-wrap">${i + 1}. ${d.ok ? '<span class="badge ok">صح</span>' : '<span class="badge err">غلط</span>'} ${esc(d.q)}${d.ok ? "" : `<br><span class="muted">الصح: ${esc(d.right)}</span>`}${d.e ? `<br><span class="muted">${esc(d.e)}</span>` : ""}</div>`).join("")}
+      ${(r.details || []).map((d, i) => `<div class="small" style="white-space:pre-wrap">${i + 1}. ${d.ok ? '<span class="badge ok">صح</span>' : '<span class="badge err">غلط</span>'} ${esc(d.q)}${d.ok || !d.right ? "" : `<br><span class="muted">الصح: ${esc(d.right)}</span>`}${d.e ? `<br><span class="muted">${esc(d.e)}</span>` : ""}</div>`).join("")}
       ${r.passed ? "" : r.left > 0 ? `<div class="muted small">فاضل لك ${r.left} محاولة</div>` : `<div class="err">خلصت محاولاتك — شوف جزء الشرح تاني عشان السؤال يرجع لك من جديد</div>`}
       <div class="row" style="gap:8px">${r.passed && nextItemId(id) ? `<a class="btn btn-primary btn-sm" href="#/item/${nextItemId(id)}">الجزء اللي بعده</a>` : ""}<a class="btn btn-outline btn-sm" href="#/lessons">رجوع للحصة</a></div></div>`;
     const qh = document.getElementById("quizHead");
