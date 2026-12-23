@@ -356,6 +356,12 @@ def board(c, grade):
         (select user,lesson,max(pct) b from attempts group by user,lesson) a
         join users u on u.id=a.user where u.grade=? group by u.id order by points desc""", (grade,))]
 
+def board_all(c):
+    return [dict(r) for r in c.execute("""
+      select u.id,u.name,u.grade,u.gov,sum(b) as points from
+        (select user,lesson,max(pct) b from attempts group by user,lesson) a
+        join users u on u.id=a.user group by u.id order by points desc""")]
+
 def discounted(c, uid, price):
     r = c.execute('select pct from discounts where user=?', (uid,)).fetchone()
     return round(price * (100 - r['pct']) / 100) if price and r else price
@@ -563,6 +569,7 @@ def api(c, path, d, u, ip=''):
                 lines.append('تقرير أسبوعي من منصة منصتي')
                 st['week'] = '\n'.join(lines)
             out['board'] = {g: [{'name': r['name'], 'points': r['points'], 'gov': r['gov']} for r in board(c, g)[:10]] for g in (1, 2, 3)}
+            out['board_all'] = [{'name': r['name'], 'points': r['points'], 'gov': r['gov'], 'grade': r['grade']} for r in board_all(c)[:20]]
             out['exam_info'] = {r['lesson']: {'pass': r['pass'], 'q': len(parse_exam(r['q'] or '')), 'text': exam_text(r['src'], r['q'])[:4000], 'minutes': r['minutes'] or 0, 'title': r['title'] or ''} for r in c.execute('select lesson,pass,q,src,minutes,title from exams')}
             out['codes'] = [dict(r) for r in c.execute("""
                 select cd.code, cd.lesson, cd.used_at, coalesce(l.title,n.title) title, u.name used_name, u.phone used_phone
@@ -586,6 +593,7 @@ def api(c, path, d, u, ip=''):
             out['lessons'] = lessons_for(c, u)
             b = board(c, u['grade'])
             out['top'] = [{'name': r['name'], 'points': r['points'], 'gov': r['gov']} for r in b[:10]]
+            out['top_all'] = [{'name': r['name'], 'points': r['points'], 'gov': r['gov'], 'grade': r['grade']} for r in board_all(c)[:10]]
             out['rank'] = next((n for n, r in enumerate(b, 1) if r['id'] == u['id']), None)
             out['booklets'] = [dict(r) for r in c.execute('select * from booklets where grade=?', (u['grade'],))]
             out['contacts'] = [dict(r) for r in c.execute("select id,grp,title,dsc,icon,url from contacts where hidden=0 and coalesce(url,'')<>'' order by grp,sort,id")]

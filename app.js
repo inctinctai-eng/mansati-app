@@ -404,7 +404,12 @@ function studentView(hash) {
   if (hash.startsWith("#/board")) {
     return studentShell(`<h1>لوحة الشرف</h1><div class="card col"><table><thead><tr><th>#</th><th>الطالب</th><th>المحافظة</th><th>النقاط</th></tr></thead><tbody>
       ${(H.top || []).map((r, i) => `<tr><td class="mono">${i + 1}</td><td>${esc(r.name)}</td><td class="small">${esc(r.gov || "—")}</td><td class="mono">${r.points}</td></tr>`).join("") || '<tr><td colspan="4" class="muted center">لا توجد نتائج</td></tr>'}
-    </tbody></table>${H.rank ? `<div class="okbox">ترتيبك: <span dir="ltr">#${H.rank}</span></div>` : ""}</div>`, "#/board");
+    </tbody></table>${H.rank ? `<div class="okbox">ترتيبك: <span dir="ltr">#${H.rank}</span></div>` : ""}</div>
+    <h2>أوائل الجمهورية</h2>
+    <div class="card col"><p class="muted small">أعلى ١٠ طلاب على كل الصفوف، بنفس طريقة حساب النقاط.</p>
+    <div class="table-wrap"><table><thead><tr><th>#</th><th>الطالب</th><th>الصف</th><th>المحافظة</th><th>النقاط</th></tr></thead><tbody>
+      ${(H.top_all || []).map((r, i) => `<tr><td class="mono">${i + 1}</td><td>${esc(r.name)}</td><td class="small">${esc(GRADE_LABEL[r.grade] || "")}</td><td class="small">${esc(r.gov || "—")}</td><td class="mono">${r.points}</td></tr>`).join("") || '<tr><td colspan="5" class="muted center">لا توجد نتائج لسه</td></tr>'}
+    </tbody></table></div></div>`, "#/board");
   }
   if (hash.startsWith("#/booklets")) {
     return studentShell(`<h1>المذكرات المطبوعة</h1><div class="grid g2">${(H.booklets || []).map((b) => `<div class="card col"><h3>${esc(b.title)}</h3>
@@ -1423,7 +1428,12 @@ function boardTab() {
       ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>#</th><th>الطالب</th><th>المحافظة</th><th>النقاط</th></tr></thead><tbody>
         ${rows.map((r, i) => `<tr><td class="mono">${i + 1}</td><td>${esc(r.name)}</td><td class="small">${esc(r.gov || "—")}</td><td class="mono">${r.points}</td></tr>`).join("")}
       </tbody></table></div>` : `<p class="muted small">لا توجد نتائج في الصف ده لسه.</p>`}</div>`;
-  }).join("")}</div>`;
+  }).join("")}</div>
+  <div class="card col" style="margin-top:16px"><h3>أوائل الجمهورية</h3>
+    <p class="muted small">أعلى ٢٠ طالب على الصفوف التلاتة.</p>
+    ${(H.board_all || []).length ? `<div class="table-wrap"><table><thead><tr><th>#</th><th>الطالب</th><th>الصف</th><th>المحافظة</th><th>النقاط</th></tr></thead><tbody>
+      ${(H.board_all || []).map((r, i) => `<tr><td class="mono">${i + 1}</td><td>${esc(r.name)}</td><td class="small">${esc(GRADE_LABEL[r.grade] || "")}</td><td class="small">${esc(r.gov || "—")}</td><td class="mono">${r.points}</td></tr>`).join("")}
+    </tbody></table></div>` : `<p class="muted small">لا توجد نتائج لسه.</p>`}</div>`;
 }
 function assistantsTab() {
   return `<h1>المساعدين والصلاحيات</h1>
