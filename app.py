@@ -120,16 +120,21 @@ def eff_price(cr, now=None):
 
 def unlocked_lessons(c, uid):
     s = set()
+    now = int(time.time())
     for r in c.execute("""
       select cl.lesson from pays y
         join courses cr on (y.course=cr.id or (y.course is null and (y.lesson=cr.legacy_lesson or -y.lesson=cr.legacy_plan)))
-        join course_lessons cl on cl.course=cr.id where y.user=? and y.status='approved'
+        join course_lessons cl on cl.course=cr.id
+        where y.user=? and y.status='approved'
+          and coalesce(y.created_at,0) + coalesce(cr.days,30)*86400 > ?
       union
       select cl.lesson from codes k
         join courses cr on (k.course=cr.id or (k.course is null and (k.lesson=cr.legacy_lesson or -k.lesson=cr.legacy_plan)))
         join course_lessons cl on cl.course=cr.id where k.used_by=?
-      union select lesson from pays where user=? and status='approved' and course is null
-      union select lesson from codes where used_by=?""", (uid, uid, uid, uid)):
+      union select y.lesson from pays y left join lessons l on l.id=y.lesson
+        where y.user=? and y.status='approved' and y.course is null and y.lesson>0
+          and coalesce(y.created_at,0) + coalesce(l.days,30)*86400 > ?
+      union select lesson from codes where used_by=?""", (uid, now, uid, uid, now, uid)):
         s.add(r[0])
     return s
 
@@ -667,6 +672,17 @@ def api(c, path, d, u, ip=''):
             out['top_all'] = [{'name': r['name'], 'points': r['points'], 'gov': r['gov'], 'grade': r['grade']} for r in board_all(c)[:10]]
             out['rank'] = next((n for n, r in enumerate(b, 1) if r['id'] == u['id']), None)
             out['booklets'] = [dict(r) for r in c.execute('select * from booklets where grade=?', (u['grade'],))]
+            out['courses'] = []
+            for r in c.execute('''select cr.id,cr.grade,cr.title,cr.kind,cr.price,cr.days,cr.free,cr.old_price,cr.offer_ends,
+                  (select count(*) from course_lessons x where x.course=cr.id) count
+                  from courses cr where cr.grade=? and coalesce(cr.free,0)=0 order by cr.kind,cr.id''', (u['grade'],)):
+                row = dict(r)
+                row['lessons'] = [x[0] for x in c.execute('select lesson from course_lessons where course=? order by lesson', (row['id'],))]
+                try:
+                    row['price'] = eff_price(row)[0]
+                except Exception:
+                    pass
+                out['courses'].append(row)
             out['contacts'] = [dict(r) for r in c.execute("select id,grp,title,dsc,icon,url from contacts where hidden=0 and coalesce(url,'')<>'' order by grp,sort,id")]
             items = [dict(r) for r in c.execute('select id,lesson,kind,title,video,minutes,lock,sort,tries from lesson_items where lesson in (select id from lessons where grade=?) order by lesson,sort,id', (u['grade'],))]
             prog = {r['item']: dict(r) for r in c.execute('select item,done,score,at,tries from item_progress where user=?', (u['id'],))}

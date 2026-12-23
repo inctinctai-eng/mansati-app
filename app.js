@@ -625,13 +625,7 @@ function studentView(hash) {
     const pays = H.my_pays || [];
     const statusMap = { pending: ["قيد المراجعة", "warn"], approved: ["مقبول", "ok"], rejected: ["مرفوض", "err"] };
     return studentShell(`<div class="col"><h1>الشراء والدفع</h1>
-      <div class="card col"><h3>نوع الاشتراك</h3>
-        <div class="grid g3">
-          <label class="opt"><input type="radio" name="buykind" value="lesson" checked onchange="buyKind()"> <span>حصة</span><strong class="mono">${Number(l.price) > 0 ? money(l.price) : "غير محدد"}</strong></label>
-          ${plans.map((p) => `<label class="opt"><input type="radio" name="buykind" value="course:${p.id}" onchange="buyKind()"> <span>${esc(p.title)} (${KIND_LABEL[p.kind] || "كورس"})</span><strong class="mono">${money(p.price)}</strong></label>`).join("")}
-        </div>
-        <div class="muted small" id="buywhat">${esc(l.title || "الحصة")}</div>
-      </div>
+      ${buyOptions(l)}
       ${collectingOpen() ? `<div class="card col"><h3>وسيلة الدفع</h3>
         <div class="grid g3">
           ${payMethods().map((m, i) => `<label class="opt"><input type="radio" name="pay_method" value="${esc(m.value)}" ${i === 0 ? "checked" : ""}> <span>${esc(m.label)}</span></label>`).join("")}
@@ -726,13 +720,7 @@ function studentView(hash) {
     const pays = H.my_pays || [];
     const statusMap = { pending: ["قيد المراجعة", "warn"], approved: ["مقبول", "ok"], rejected: ["مرفوض", "err"] };
     return studentShell(`<div class="col"><h1>الشراء والدفع</h1>
-      <div class="card col"><h3>نوع الاشتراك</h3>
-        <div class="grid g3">
-          <label class="opt"><input type="radio" name="buykind" value="lesson" checked onchange="buyKind()"> <span>حصة</span><strong class="mono">${Number(l.price) > 0 ? money(l.price) : "غير محدد"}</strong></label>
-          ${plans.map((p) => `<label class="opt"><input type="radio" name="buykind" value="course:${p.id}" onchange="buyKind()"> <span>${esc(p.title)} (${KIND_LABEL[p.kind] || "كورس"})</span><strong class="mono">${money(p.price)}</strong></label>`).join("")}
-        </div>
-        <div class="muted small" id="buywhat">${esc(l.title || "الحصة")}</div>
-      </div>
+      ${buyOptions(l)}
       ${collectingOpen() ? `<div class="card col"><h3>وسيلة الدفع</h3>
         <div class="grid g3">
           ${payMethods().map((m, i) => `<label class="opt"><input type="radio" name="pay_method" value="${esc(m.value)}" ${i === 0 ? "checked" : ""}> <span>${esc(m.label)}</span></label>`).join("")}
@@ -1552,14 +1540,27 @@ window.submitPay = async (id, kind) => {
 };
 
 
-window.buyKind = () => {
-  const v = document.querySelector('input[name="buykind"]:checked');
-  const box = document.getElementById("buywhat");
-  if (!v || !box) return;
-  if (v.value === "lesson") { box.textContent = "الحصة الحالية"; return; }
-  const p = (H.courses || []).find((x) => "course:" + x.id === v.value);
-  box.textContent = p ? `${p.title} — ${KIND_LABEL[p.kind] || "كورس"} — ${p.count || 0} حصة` : "";
-};
+function buyOptions(l) {
+  const g = Number(H.grade || 0);
+  const courses = (H.courses || []).filter((c) => Number(c.grade) === g && !c.free);
+  const months = courses.filter((c) => c.kind === "month");
+  const packs = courses.filter((c) => c.kind === "course" && (c.lessons || []).map(Number).includes(Number(l.id)));
+  const title = (id) => ((H.lessons || []).find((x) => Number(x.id) === Number(id)) || {}).title || "";
+  const rows = (ids) => `<div class="col" style="gap:2px">${(ids || []).map((id) => `<div class="small">• ${esc(title(id))}</div>`).join("")}</div>`;
+  const opt = (value, checked, name, price, ids) => `<label class="card flat col" style="gap:6px;cursor:pointer">
+      <div class="row between wrap" style="gap:8px"><span class="row" style="gap:8px;align-items:center"><input type="radio" name="buykind" value="${value}" ${checked ? "checked" : ""} onchange="buyKind()"><strong>${esc(name)}</strong></span>
+        <strong class="mono">${Number(price) > 0 ? money(price) : "غير محدد"}</strong></div>
+      ${rows(ids)}</label>`;
+  const gradeLessons = (H.lessons || []).map((x) => x.id);
+  return `<div class="card col"><h3>نوع الاشتراك</h3>
+    <div class="col" style="gap:10px">
+      ${opt("lesson", true, "المحاضرة دي", l.price, [l.id])}
+      ${packs.map((c) => opt("course:" + c.id, false, c.title, c.price, c.lessons || [])).join("")}
+      ${months.map((c) => opt("course:" + c.id, false, c.title, c.price, (c.lessons && c.lessons.length) ? c.lessons : gradeLessons)).join("")}
+      ${months.length ? "" : '<div class="muted small">الاشتراك الشهري لسه مش متاح.</div>'}
+    </div></div>`;
+}
+window.buyKind = () => {};
 window.submitBuy = async (id) => {
   const f = $("#pay_img").files[0]; if (!f) return toast("ارفع صورة الإيصال");
   if (f.size > 2_000_000) return toast("الصورة أكبر من 2 ميجا");
