@@ -785,7 +785,7 @@ class H(BaseHTTPRequestHandler):
                 return
             self.send(200, json.dumps(out, ensure_ascii=False).encode(), 'application/json', tok)
             if path not in ('home', 'results', 'stats'):
-                backup.schedule(DB_PATH)
+                backup.snapshot_now(DB_PATH)
         except Err as e:
             self.send(e.code, json.dumps({'error': str(e)}, ensure_ascii=False).encode(), 'application/json')
         except (ValueError, KeyError, TypeError):
