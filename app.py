@@ -172,9 +172,11 @@ def init():
         seed_contacts(c)
         if not c.execute('select 1 from secret where k=?', ('nid_key',)).fetchone():
             c.execute('insert into secret(k,v) values(?,?)', ('nid_key', secrets.token_hex(32)))
-        if not c.execute("select 1 from users where role='teacher'").fetchone():
+        if not c.execute("select 1 from users where role in ('teacher','admin')").fetchone():
             p = os.environ.get('TEACHER_PASSWORD') or secrets.token_urlsafe(9)
-            c.execute("insert into users(role,name,phone,pw,created_at) values('teacher','المدرس','01000000000',?,?)", (pw(p), int(time.time())))
+            c.execute("insert into users(role,name,phone,pw,created_at) values('admin','الأدمن','01000000000',?,?)", (pw(p), int(time.time())))
+        if not c.execute("select 1 from users where role='admin'").fetchone():
+            c.execute("update users set role='admin' where role='teacher'")
             print('Teacher login: 01000000000 /', p, flush=True)
     finally:
         c.close()
@@ -227,22 +229,31 @@ PERM_ACTIONS = {
     'mark': 'content', 'pdf': 'content', 'booklet': 'content', 'order': 'content', 'codes': 'content', 'plan': 'content',
     'plan_add': 'content', 'assistant': 'students', 'remove_assistant': 'students', 'numbers': 'content',
     'logo': 'content', 'course_save': 'content', 'hero_photo': 'content', 'contact_save': 'content', 'contact_del': 'content',
-    'answer_question': 'students', 'delete_question': 'students',
+    'answer_question': 'content', 'delete_question': 'content',
+    'pay_methods': 'content',
 }
 TEACHER_ONLY = {'apikey', 'chat', 'approve'}
+# أعمال الأدمن بس: شكل المنصة ونصوصها وأرقام الدفع والحسابات
+ADMIN_ONLY = {'settings', 'numbers', 'logo', 'hero_photo', 'contact_save', 'contact_del', 'apikey',
+              'assistant', 'remove_assistant', 'setpass', 'kick', 'discount', 'grant', 'reset', 'decide',
+              'pay_methods', 'accent'}
 
 def perms_of(c, u):
-    if u['role'] == 'teacher':
+    if u['role'] == 'admin':
         return {'payments', 'students', 'content'}
+    if u['role'] == 'teacher':
+        return {'content'}
     row = c.execute('select p from perms where user=?', (u['id'],)).fetchone()
     return set(filter(None, (row['p'] or '').split(','))) if row else set()
 
 def require(c, u, action):
     need(u, 'سجّل الدخول', 401)
-    if u['role'] == 'teacher':
+    if u['role'] == 'admin':
         return
-    need(u['role'] == 'assistant', 'غير مسموح', 403)
-    need(action not in TEACHER_ONLY, 'غير مسموح', 403)
+    need(u['role'] in ('teacher', 'assistant'), 'غير مسموح', 403)
+    need(action not in ADMIN_ONLY, 'الأمر ده للأدمن بس', 403)
+    if u['role'] == 'assistant':
+        need(action not in TEACHER_ONLY, 'غير مسموح', 403)
     p = PERM_ACTIONS.get(action)
     need(p and p in perms_of(c, u), 'غير مسموح', 403)
 
@@ -446,7 +457,7 @@ def api(c, path, d, u, ip=''):
                 'sub': st.get('hero_sub') or 'حصص مسجلة، ملازم، امتحانات بعد كل حصة، ومتابعة ولي الأمر.',
                 'about': st.get('about_text') or '', 'why': why if isinstance(why, list) else [],
                 'video': st.get('video_url') or '', 'video_on': st.get('video_on') == '1',
-                'accent': st.get('accent') or 'teal',
+                'accent': st.get('accent') or 'teal', 'pay_methods': st.get('pay_methods') or '',
                 'contacts': [dict(r) for r in c.execute("select id,grp,title,dsc,icon,url from contacts where hidden=0 and coalesce(url,'')<>'' order by grp,sort,id")]}
 
     need(u, 'سجّل الدخول', 401)
@@ -483,7 +494,7 @@ def api(c, path, d, u, ip=''):
         out = {'name': u['name'], 'role': u['role'], 'theme': u['theme'] or '', 'perms': sorted(perms_of(c, u)) if staff else []}
         r = c.execute("select v from settings where k='numbers'").fetchone()
         out['numbers'] = r['v'] if r else ''
-        out['settings'] = {x['k']: x['v'] for x in c.execute("select k,v from settings where k in ('site_name','teacher_name','subject','vf_cash','instapay','logo','hero_photo','hero_tagline','hero_sub','about_text','why_cards','video_url','video_on','accent')")}
+        out['settings'] = {x['k']: x['v'] for x in c.execute("select k,v from settings where k in ('site_name','teacher_name','subject','vf_cash','instapay','logo','hero_photo','hero_tagline','hero_sub','about_text','why_cards','video_url','video_on','accent','pay_methods')")}
         out['logo'] = out['settings'].get('logo', '')
         if staff:
             out['lessons'] = [dict(r) for r in c.execute('select l.id,l.grade,l.title,l.free,l.days,coalesce(p.price,0) price from lessons l left join prices p on p.lesson=l.id order by l.grade,l.id')]
@@ -519,7 +530,7 @@ def api(c, path, d, u, ip=''):
                             'revenue': c.execute("select coalesce(sum(price),0) v from pays where status='approved'").fetchone()['v'],
                             'by_grade': {str(r['grade']): r['n'] for r in c.execute("select grade,count(*) n from users where role='student' group by grade")}}
             out['reports'] = [dict(r) for r in c.execute("select student,max(sent_at) sent_at from parent_reports group by student")]
-            if u['role'] == 'teacher':
+            if u['role'] in ('admin', 'teacher'):
                 out['assistants'] = [dict(r) for r in c.execute("select u.id,u.name,u.phone,p.p from users u left join perms p on p.user=u.id where u.role='assistant'")]
             # students + reports, batched (no N+1)
             out['students'] = [dict(r) for r in c.execute("select id,name,phone,parent,grade,nid_last,(select 1 from sessions s where s.user=users.id and s.revoked=0) online from users where role='student' order by grade,name")]
@@ -1295,6 +1306,11 @@ def api(c, path, d, u, ip=''):
         c.execute("insert or replace into settings values('numbers',?)", (s('numbers')[:200],))
         return {}
 
+    if path == 'pay_methods':
+        c.execute("insert or replace into settings values('pay_methods',?)", (s('pay_methods')[:2000],))
+        audit(c, u, 'settings.pay_methods')
+        return {}
+
     if path == 'hero_photo':
         data = str(d.get('data') or '')
         if not data:
@@ -1332,7 +1348,7 @@ def api(c, path, d, u, ip=''):
 
     if path == 'settings':
         allow = ('site_name', 'teacher_name', 'subject', 'vf_cash', 'instapay', 'numbers',
-                 'hero_tagline', 'hero_sub', 'about_text', 'video_url', 'video_on', 'accent')
+                 'hero_tagline', 'hero_sub', 'about_text', 'video_url', 'video_on', 'accent', 'pay_methods')
         for k in allow:
             if k in d:
                 c.execute('insert or replace into settings values(?,?)', (k, str(d.get(k) or '')[:400]))
@@ -1545,7 +1561,7 @@ class H(BaseHTTPRequestHandler):
             path = urlparse(self.path).path.removeprefix('/api/')
             if path in ('apikey', 'chat', 'approve', 'stats'):
                 need(u, 'سجّل الدخول', 401)
-                need(u['role'] == 'teacher' or (path == 'stats' and 'students' in perms_of(c, u)), 'غير مسموح', 403)
+                need(u['role'] in ('admin', 'teacher') or (path == 'stats' and 'students' in perms_of(c, u)), 'غير مسموح', 403)
                 out = staff_extra(c, path, d, u, ip)
             else:
                 out = api(c, path, d, u, ip)

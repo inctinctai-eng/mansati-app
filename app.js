@@ -72,11 +72,20 @@ function studentShell(inner, active) {
   <main><div class="container">${inner}</div></main>
   <div class="bottom-nav">${STUDENT_NAV.map(([h, l, i]) => `<a href="${h}" class="${active === h ? "active" : ""}"><span class="ico">${i}</span>${l}</a>`).join("")}</div>${supportBtn()}`;
 }
+const TAB_PERM = { stats: "", content: "content", exams: "content", grading: "content", payments: "payments",
+  codes: "content", students: "students", parents: "content", notes: "content", board: "", assistants: "students",
+  contacts: "admin", items: "content", questions: "content", ai: "", settings: "admin" };
+function allowedTabs() {
+  const isAdmin = !!(H && H.role === "admin");
+  const perms = (H && H.perms) || [];
+  return ADMIN_TABS.filter(([k]) => { const need = TAB_PERM[k]; if (!need) return true; if (need === "admin") return isAdmin; return isAdmin || perms.includes(need); });
+}
 const ADMIN_TABS = [["stats", "الإحصائيات"], ["content", "الكورسات والحصص"], ["exams", "الامتحانات والواجبات"], ["grading", "التصحيح اليدوي"], ["payments", "طلبات الدفع"], ["codes", "أكواد التفعيل"], ["students", "الطلاب"], ["parents", "متابعة ولي الأمر"], ["notes", "المذكرات والطلبات"], ["board", "لوحة الشرف"], ["assistants", "المساعدين"], ["contacts", "تواصل معي"], ["items", "أجزاء المحاضرات"], ["questions", "أسئلة الطلاب"], ["ai", "المساعد الذكي"], ["settings", "الإعدادات"]];
 function adminShell(inner, active) {
-  return `${topbar(`<span class="badge">لوحة المدرس</span><button class="btn btn-outline btn-sm" onclick="logout()">خروج</button>`)}
+  const isAdmin = !!(H && H.role === "admin");
+  return `${topbar(`<span class="badge">${isAdmin ? "لوحة الأدمن" : "لوحة المدرس"}</span><button class="btn btn-outline btn-sm" onclick="logout()">خروج</button>`)}
   <main><div class="container"><div class="side">
-    <aside class="sidebar">${ADMIN_TABS.map(([k, l]) => `<a href="#/admin/${k}" class="${active === k ? "active" : ""}">${l}</a>`).join("")}</aside>
+    <aside class="sidebar">${allowedTabs().map(([k, l]) => `<a href="#/admin/${k}" class="${active === k ? "active" : ""}">${l}</a>`).join("")}</aside>
     <section class="grow" style="min-width:0">${inner}</section></div></div></main>`;
 }
 function render() {
@@ -512,8 +521,7 @@ function studentView(hash) {
       </div>
       ${collectingOpen() ? `<div class="card col"><h3>وسيلة الدفع</h3>
         <div class="grid g3">
-          <label class="opt"><input type="radio" name="pay_method" value="InstaPay" checked> <span>إنستاباي</span></label>
-          <label class="opt"><input type="radio" name="pay_method" value="Vodafone Cash"> <span>فودافون كاش</span></label>
+          ${payMethods().map((m, i) => `<label class="opt"><input type="radio" name="pay_method" value="${esc(m.value)}" ${i === 0 ? "checked" : ""}> <span>${esc(m.label)}</span></label>`).join("")}
           <label class="opt"><input type="radio" name="pay_method" value="Fawry"> <span>فوري</span></label>
         </div>
         <div class="card flat col" style="gap:4px"><div class="muted small">حوّل على الأرقام دي وبعدين ارفع صورة الإيصال:</div>
@@ -617,8 +625,7 @@ function studentView(hash) {
       </div>
       ${collectingOpen() ? `<div class="card col"><h3>وسيلة الدفع</h3>
         <div class="grid g3">
-          <label class="opt"><input type="radio" name="pay_method" value="InstaPay" checked> <span>إنستاباي</span></label>
-          <label class="opt"><input type="radio" name="pay_method" value="Vodafone Cash"> <span>فودافون كاش</span></label>
+          ${payMethods().map((m, i) => `<label class="opt"><input type="radio" name="pay_method" value="${esc(m.value)}" ${i === 0 ? "checked" : ""}> <span>${esc(m.label)}</span></label>`).join("")}
           <label class="opt"><input type="radio" name="pay_method" value="Fawry"> <span>فوري</span></label>
         </div>
         <div class="card flat col" style="gap:4px"><div class="muted small">حوّل على الأرقام دي وبعدين ارفع صورة الإيصال:</div>
@@ -674,7 +681,8 @@ function studentView(hash) {
 
 /* ---------- admin ---------- */
 function adminView(hash) {
-  const tab = (hash.split("/")[2] || "stats");
+  let tab = (hash.split("/")[2] || "stats");
+  if (!allowedTabs().some(([k]) => k === tab)) tab = "stats";
   const T = { stats: statsTab, content: contentTab, exams: examsTab, grading: gradingTab, payments: paymentsTab,
     codes: codesTab, students: studentsTab, parents: parentsTab, notes: notesTab, board: boardTab, contacts: contactsTab, items: itemsTab, questions: questionsTab,
     assistants: assistantsTab, ai: aiTab, settings: settingsTab };
@@ -1006,6 +1014,15 @@ function aiTab() {
       <label class="row small" style="gap:6px"><input type="checkbox" id="chatAuto"> نفّذ الآمن على طول (الحذف والدفع لازم موافقة)</label>
       <button class="btn btn-primary" onclick="sendChat()">إرسال</button></div>`;
 }
+function payMethods() {
+  const raw = (H && H.settings && H.settings.pay_methods) || (PUB && PUB.pay_methods) || "";
+  const rows = String(raw).split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
+    const parts = l.split("|");
+    const label = (parts[0] || "").trim(), value = (parts[1] || parts[0] || "").trim();
+    return { label, value };
+  }).filter((x) => x.label);
+  return rows.length ? rows : [{ label: "إنستاباي", value: "InstaPay" }, { label: "فودافون كاش", value: "Vodafone Cash" }];
+}
 function settingsTab() {
   const st = H.stats || {};
   const S2 = H.settings || {};
@@ -1020,6 +1037,11 @@ function settingsTab() {
       </div>
       <button class="btn btn-primary" onclick="saveSettings()">حفظ بيانات المنصة</button>
       <div id="stmsg"></div></div>
+    <div class="card col"><h3>طرق الدفع</h3>
+      <p class="muted small">كل سطر طريقة: الاسم اللي يظهر للطالب | القيمة اللي بتتسجل في الطلب. زوّد أو اشيل براحتك — أول طريقة هي الافتراضية.</p>
+      <textarea class="input" id="s_paym" rows="4">${esc(S2.pay_methods || "")}</textarea>
+      <button class="btn btn-primary" onclick="savePayMethods()">حفظ طرق الدفع</button>
+      <div id="paymmsg"></div></div>
     <div class="card col"><h3>أرقام التحويل</h3>
       <p class="muted small">الأرقام دي اللي بتظهر للطالب في صفحة الشراء.</p>
       <label class="field"><span>الأرقام (فودافون كاش / إنستاباي)</span><textarea class="input" id="s_numbers" rows="3">${esc(H.numbers || "")}</textarea></label>
@@ -1071,6 +1093,10 @@ window.saveSettings = async () => {
                  vf_cash: $("#st_vf").value, instapay: $("#st_ip").value };
   try { await call("settings", body); toast("تم حفظ بيانات المنصة"); await reload(); }
   catch (e) { $("#stmsg").innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+};
+window.savePayMethods = async () => {
+  try { await call("pay_methods", { pay_methods: $("#s_paym").value }); toast("تم حفظ طرق الدفع"); await reload(); }
+  catch (e) { $("#paymmsg").innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
 };
 window.saveLogo = async () => {
   const box = $("#logomsg"); box.innerHTML = "";
@@ -1232,7 +1258,7 @@ window.payForm = async (lesson, price) => {
     document.body.appendChild(box); return;
   }
   box.innerHTML = `<div class="card col"><h3>ادفع ${money(price)}</h3><p class="muted small">حوّل على: ${esc(H.numbers || "—")}</p>
-    <label class="field"><span>الوسيلة</span><select id="pay_method"><option value="InstaPay">إنستاباي</option><option value="Vodafone Cash">فودافون كاش</option><option value="Fawry">فوري</option></select></label>
+    <label class="field"><span>الوسيلة</span><select id="pay_method">${payMethods().map((m) => `<option value="${esc(m.value)}">${esc(m.label)}</option>`).join("")}</select></label>
     <label class="field"><span>رقم أو حساب المحوّل منه</span><input class="input mono" id="pay_sender"></label>
     <label class="field"><span>صورة الإيصال</span>${filePick("pay_img", "image/png,image/jpeg")}</label>
     <button class="btn btn-primary" onclick="submitPay(${lesson}, ${lesson < 0 ? "'course'" : "'lesson'"})">إرسال</button><button class="btn btn-ghost btn-sm" onclick="closeModal()">إلغاء</button></div>`;
