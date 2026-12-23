@@ -604,6 +604,7 @@ window.addEventListener("hashchange", render);
   try { H = await call("home"); } catch { H = null; }
   if (!H) { try { PUB = await call("pub"); } catch { PUB = null; } }
   if (H && H.theme) document.documentElement.classList.toggle("dark", H.theme === "dark");
+  document.documentElement.dataset.accent = (H && H.settings && H.settings.accent) || (PUB && PUB.accent) || "teal";
   render();
 })();
 
@@ -823,6 +824,12 @@ function settingsTab() {
       <p class="muted small">الأرقام دي اللي بتظهر للطالب في صفحة الشراء.</p>
       <label class="field"><span>الأرقام (فودافون كاش / إنستاباي)</span><textarea class="input" id="s_numbers" rows="3">${esc(H.numbers || "")}</textarea></label>
       <button class="btn btn-primary" onclick="saveNumbers()">حفظ الأرقام</button></div>
+    <div class="card col"><h3>لون المنصة</h3>
+      <p class="muted small">اللون الأساسي بيتطبق على كل الصفحات في الوضعين الفاتح والليلي.</p>
+      <div class="row wrap" style="gap:10px">
+        ${[["teal", "تركواز", "#0F766E"], ["blue", "أزرق", "#1D4ED8"], ["purple", "بنفسجي", "#7C3AED"], ["green", "أخضر", "#15803D"], ["orange", "برتقالي", "#EA580C"], ["red", "أحمر", "#DC2626"]].map(([k, l, c]) => `<button class="swatch ${(S2.accent || "teal") === k ? "on" : ""}" onclick="setAccent('${k}')" title="${l}"><span style="background:${c}"></span>${l}</button>`).join("")}
+      </div>
+      <div id="accmsg"></div></div>
     <div class="card col"><h3>الصفحة الرئيسية</h3>
       <p class="muted small">كل اللي هنا بيظهر للي داخل الموقع أول مرة. سيب أي خانة فاضية وهيختفي جزءها من الصفحة.</p>
       <label class="field"><span>الجملة التعريفية (تحت اسم المدرس)</span><input class="input" id="st_tag" value="${esc(S2.hero_tagline || "")}"></label>
@@ -887,6 +894,10 @@ function whyText(raw) {
     return (Array.isArray(arr) ? arr : []).map((c) => (c.t || "") + " | " + (c.x || "")).join("\n");
   } catch { return ""; }
 }
+window.setAccent = async (k) => {
+  try { await call("settings", { accent: k }); document.documentElement.dataset.accent = k; toast("تم تغيير اللون"); await reload(); }
+  catch (e) { const b = $("#accmsg"); if (b) b.innerHTML = '<div class="err">' + esc(e.message) + "</div>"; }
+};
 window.saveLanding = async () => {
   const why = $("#st_why").value.split("\n").map((line) => {
     const i = line.indexOf("|");
@@ -1084,6 +1095,7 @@ window.addEventListener("hashchange", render);
   try { H = await call("home"); } catch { H = null; }
   if (!H) { try { PUB = await call("pub"); } catch { PUB = null; } }
   if (H && H.theme) document.documentElement.classList.toggle("dark", H.theme === "dark");
+  document.documentElement.dataset.accent = (H && H.settings && H.settings.accent) || (PUB && PUB.accent) || "teal";
   render();
 })();
 
