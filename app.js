@@ -1564,56 +1564,89 @@ window.openExam = (id) => {
   if (s) { s.value = String(id); loadExam(); }
   window.scrollTo(0, 0);
 };
+window.GRADE_ATTEMPT = null;
+function gradeGroups() {
+  const map = new Map();
+  (H.essays || []).forEach((e) => {
+    if (!map.has(e.attempt)) map.set(e.attempt, { attempt: e.attempt, student: e.student, lesson: e.lesson, items: [], mcq: Number(e.mcq || 0), tm: Number(e.total_marks || 0), essayRaw: Number(e.essay_raw || 0), essayMax: Number(e.essay_max || 0) });
+    map.get(e.attempt).items.push(e);
+  });
+  return [...map.values()];
+}
 function gradingTab() {
-  const list = H.essays || [];
-  let lastAttempt = null;
+  const groups = gradeGroups();
+  if (window.GRADE_ATTEMPT) {
+    const g = groups.find((x) => x.attempt === window.GRADE_ATTEMPT);
+    if (!g) { window.GRADE_ATTEMPT = null; return gradingTab(); }
+    return studentGrading(g);
+  }
   return `<h1>التصحيح اليدوي</h1>
     <div class="row wrap" style="gap:10px;margin-bottom:14px">
-      <span class="badge warn">${list.length} ${arPlural(list.length, "إجابة", "إجابتين", "إجابات")} بانتظار التصحيح</span>
-      <span class="muted small">إجابة الطالب جنبها صورته، والدرجة بعدّاد لحد الدرجة الكاملة للسؤال. آخر سؤال للطالب بينقلك للطالب اللي بعده.</span>
+      <span class="badge warn">${groups.length} ${arPlural(groups.length, "طالب", "طالبين", "طلاب")} عندهم إجابات بانتظار التصحيح</span>
+      <span class="muted small">افتح طالب، صحّح أسئلته واحد ورا التاني، وبعد آخر سؤال ترجع للقايمة لوحدك.</span>
     </div>
-    <div class="col" style="gap:16px">${list.map((e, idx) => {
-      const next = list[idx + 1];
-      const full = Number(e.points) || 4;
-      const mcq = Number(e.mcq || 0);
-      const tm = Number(e.total_marks || 0);
-      const essayRaw = Number(e.essay_raw || 0), essayMax = Number(e.essay_max || 0);
-      const isNewStudent = e.attempt !== lastAttempt;
-      lastAttempt = e.attempt;
-      const head = isNewStudent ? `<div class="student-divider"><span>الطالب: ${esc(e.student)}</span>
-        <span class="muted small">الإجمالي الحالي: <strong class="mono">${mcq + essayRaw}</strong>${tm ? " من " + tm : ""} (اختياري ${mcq} + مقالي ${essayRaw}${essayMax ? " من " + essayMax : ""})</span></div>` : "";
-      return head + `<div class="card col grade-card" id="grade_${e.id}" style="gap:14px">
-        <div class="row between wrap"><strong>${esc(e.lesson)} — سؤال ${e.qindex + 1}</strong>
-          <div class="row" style="gap:8px"><span class="badge">${dOnly(e.created_at * 1000)}</span><span class="badge warn">بانتظار التصحيح</span></div></div>
-        <div class="grade-grid">
-          <div class="col" style="gap:10px">
-            <div class="muted small">السؤال</div>
-            <div style="white-space:pre-wrap;font-weight:600">${esc(e.qtext || essayQuestion(e))}</div>
-            ${(e.imgs || []).length ? `<div class="col" style="gap:6px">${e.imgs.map((id, k) => `<a href="/qfile/${id}" target="_blank" rel="noopener"><img class="essay-img" src="/qfile/${id}" alt="صورة إجابة الطالب ${k + 1}"></a>`).join("")}</div>`
-              : `<div class="muted small">مفيش صورة مرفوعة للسؤال ده.</div>`}
-            ${e.text ? `<div class="muted small">نص إجابة الطالب</div><div class="answer-box" style="white-space:pre-wrap">${esc(e.text)}</div>` : ""}
+    <div class="col" style="gap:12px">${groups.map((g) => `<div class="card row between wrap" style="gap:12px">
+      <div class="grow">
+        <strong>${esc(g.student)}</strong>
+        <div class="muted small">${esc(g.lesson)} • ${g.items.length} ${arPlural(g.items.length, "سؤال", "سؤالين", "أسئلة")} بانتظار التصحيح</div>
+        <div class="muted small">الإجمالي الحالي: <strong class="mono">${g.mcq + g.essayRaw}</strong>${g.tm ? " من " + g.tm : ""} (اختياري ${g.mcq} + مقالي ${g.essayRaw}${g.essayMax ? " من " + g.essayMax : ""})</div>
+      </div>
+      <button class="btn btn-primary btn-sm" onclick="openStudentGrading(${g.attempt})">ابدأ التصحيح ←</button>
+    </div>`).join("") || '<div class="empty">مفيش إجابات بانتظار التصحيح دلوقتي</div>'}</div>`;
+}
+function studentGrading(g) {
+  const items = g.items;
+  const qi = Math.min(Math.max(0, Number(window.GRADE_Q) || 0), items.length - 1);
+  const e = items[qi];
+  const full = Number(e.points) || 4;
+  const pct = Math.round(((qi) / items.length) * 100);
+  return `<div class="row between wrap" style="gap:10px">
+      <h1 style="margin:0">${esc(g.student)}</h1>
+      <button class="btn btn-outline btn-sm" onclick="closeStudentGrading()">→ رجوع لقايمة الطلاب</button>
+    </div>
+    <div class="student-divider" style="margin:12px 0"><span>${esc(g.lesson)}</span>
+      <span class="muted small">الإجمالي الحالي: <strong class="mono">${g.mcq + g.essayRaw}</strong>${g.tm ? " من " + g.tm : ""} (اختياري ${g.mcq} + مقالي ${g.essayRaw}${g.essayMax ? " من " + g.essayMax : ""})</span></div>
+    <div class="row between wrap" style="gap:8px;margin-bottom:6px">
+      <strong>سؤال ${qi + 1} من ${items.length}</strong>
+      <span class="muted small">${qi === items.length - 1 ? "آخر سؤال عند الطالب" : "فاضل " + (items.length - qi - 1) + " سؤال بعده"}</span>
+    </div>
+    <div style="height:6px;border-radius:99px;background:rgba(127,90,240,.15);overflow:hidden;margin-bottom:14px"><div style="height:100%;width:${pct}%;background:#7f5af0"></div></div>
+    <div class="card col grade-card" id="grade_${e.id}" style="gap:14px">
+      <div class="row between wrap"><span class="badge warn">بانتظار التصحيح</span><span class="muted small">الدرجة من ${full}</span></div>
+      <div class="grade-grid">
+        <div class="col" style="gap:10px">
+          <div class="muted small">السؤال</div>
+          <div style="white-space:pre-wrap;font-weight:600">${esc(e.qtext || essayQuestion(e))}</div>
+          ${(e.imgs || []).length ? `<div class="col" style="gap:6px">${e.imgs.map((id, k) => `<a href="/qfile/${id}" target="_blank" rel="noopener"><img class="essay-img" src="/qfile/${id}" alt="صورة إجابة الطالب ${k + 1}"></a>`).join("")}</div>`
+            : `<div class="muted small">مفيش صورة مرفوعة للسؤال ده.</div>`}
+          ${e.text ? `<div class="muted small">نص إجابة الطالب</div><div class="answer-box" style="white-space:pre-wrap">${esc(e.text)}</div>` : ""}
+        </div>
+        <div class="col rubric-box" style="gap:12px">
+          <div class="row between"><span class="muted small">درجة السؤال ده</span><span class="muted small">اختياري محسوب: <strong class="mono">${g.mcq}</strong></span></div>
+          <div class="stepper">
+            <button type="button" class="step-btn" onclick="stepMark(${e.id}, -1)">−</button>
+            <input class="step-val mono" id="m_${e.id}" type="number" min="0" max="${full}" step="0.5" value="0" oninput="syncMarks(${e.id})">
+            <button type="button" class="step-btn" onclick="stepMark(${e.id}, 1)">+</button>
+            <span class="muted small">من ${full}</span>
           </div>
-          <div class="col rubric-box" style="gap:12px">
-            <div class="row between"><span class="muted small">الدرجة من ${full}</span><span class="muted small">اختياري محسوب: <strong class="mono">${mcq}</strong></span></div>
-            <div class="stepper">
-              <button type="button" class="step-btn" onclick="stepMark(${e.id}, -1)">−</button>
-              <input class="step-val mono" id="m_${e.id}" type="number" min="0" max="${full}" step="0.5" value="0" oninput="syncMarks(${e.id})">
-              <button type="button" class="step-btn" onclick="stepMark(${e.id}, 1)">+</button>
-              <span class="muted small">من ${full}</span>
-            </div>
-            <div class="row wrap quick-marks" style="gap:6px">
-              ${[0, Math.round(full / 2), full].map((v) => `<button class="chip" onclick="pickMark(${e.id}, ${v})">${v}</button>`).join("")}
-            </div>
-            <label class="field"><span>ملاحظة للطالب (بتظهرله مع الدرجة)</span><textarea class="input" id="n_${e.id}" rows="3" placeholder="مثال: الإجابة صح بس ناقصك الوحدة"></textarea></label>
-            <div class="row" style="gap:8px">
-              <button class="btn btn-primary btn-sm" onclick="markEssay(${e.id})">حفظ</button>
-              ${next ? `<button class="btn btn-outline btn-sm" onclick="markEssayNext(${e.id}, ${next.id})">${next.attempt !== e.attempt ? "حفظ وانتقل للطالب اللي بعده ←" : "حفظ وانتقل للسؤال اللي بعده ←"}</button>` : `<button class="btn btn-outline btn-sm" onclick="markEssay(${e.id}, false, true)">حفظ وخلّص التصحيح</button>`}
-            </div>
+          <div class="row wrap quick-marks" style="gap:6px">
+            ${[0, Math.round(full / 2), full].map((v) => `<button class="chip" onclick="pickMark(${e.id}, ${v})">${v}</button>`).join("")}
+          </div>
+          <label class="field"><span>ملاحظة للطالب (بتظهرله مع الدرجة)</span><textarea class="input" id="n_${e.id}" rows="3" placeholder="مثال: الإجابة صح بس ناقصك الوحدة"></textarea></label>
+          <div class="row wrap" style="gap:8px">
+            ${qi > 0 ? `<button class="btn btn-outline btn-sm" onclick="gradePrev()">→ السؤال اللي فات</button>` : ""}
+            ${qi < items.length - 1
+              ? `<button class="btn btn-primary btn-sm" onclick="gradeNext(${e.id})">حفظ والسؤال اللي بعده ←</button>`
+              : `<button class="btn btn-primary btn-sm" onclick="gradeFinish(${e.id})">حفظ وخلّص الطالب ✓</button>`}
+            <button class="btn btn-outline btn-sm" onclick="markEssay(${e.id})">حفظ بس</button>
           </div>
         </div>
-      </div>`;
-    }).join("") || '<div class="empty">مفيش إجابات بانتظار التصحيح دلوقتي</div>'}</div>`;
+      </div>
+    </div>`;
 }
+window.GRADE_Q = 0;
+window.openStudentGrading = (attempt) => { window.GRADE_ATTEMPT = attempt; window.GRADE_Q = 0; window.scrollTo(0, 0); render(); };
+window.closeStudentGrading = () => { window.GRADE_ATTEMPT = null; window.GRADE_Q = 0; render(); };
 window.stepMark = (id, delta) => {
   const el = document.getElementById("m_" + id); if (!el) return;
   const max = Number(el.max || 4);
@@ -1628,11 +1661,25 @@ window.syncMarks = (id) => {
   const card = document.getElementById("grade_" + id); if (!card) return;
   card.querySelectorAll(".quick-marks .chip").forEach((c) => c.classList.toggle("on", c.textContent.trim() === String(el.value)));
 };
-window.markEssayNext = async (id, nextId) => {
+window.gradeNext = async (id) => {
   const ok = await window.markEssay(id, true);
   if (!ok) return;
-  const nxt = document.getElementById("grade_" + nextId);
-  if (nxt) { nxt.scrollIntoView({ behavior: "smooth", block: "start" }); nxt.classList.add("grade-focus"); setTimeout(() => nxt.classList.remove("grade-focus"), 1600); }
+  window.GRADE_Q = (Number(window.GRADE_Q) || 0) + 1;
+  render();
+  window.scrollTo(0, 0);
+};
+window.gradePrev = () => {
+  window.GRADE_Q = Math.max(0, (Number(window.GRADE_Q) || 0) - 1);
+  render();
+  window.scrollTo(0, 0);
+};
+window.gradeFinish = async (id) => {
+  const ok = await window.markEssay(id, true);
+  if (!ok) return;
+  window.GRADE_ATTEMPT = null;
+  window.GRADE_Q = 0;
+  toast("خلصت الطالب — رجعت لقايمة الطلاب");
+  await reload();
 };
 function essayQuestion(e) {
   try { const q = JSON.parse(e.examq || "[]")[e.qindex]; return q ? q.t : ""; } catch { return ""; }
