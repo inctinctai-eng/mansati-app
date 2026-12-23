@@ -271,3 +271,16 @@ html.dark .hero-stat{background:linear-gradient(160deg,color-mix(in srgb,var(--c
 .bar-track i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--teal),var(--accent-2))}
 .bar-track.alt i{background:linear-gradient(90deg,var(--accent-2),var(--accent-3))}
 .bar-val{font-size:13px;text-align:end}
+
+/* ===== شاشة التصحيح اليدوي ===== */
+.grade-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:16px}
+@media (max-width:900px){.grade-grid{grid-template-columns:1fr}}
+.answer-box{background:color-mix(in srgb,var(--teal) 6%,var(--surface-2));border:1px solid color-mix(in srgb,var(--teal) 22%,var(--outline));
+  border-radius:var(--radius);padding:14px;line-height:1.9;min-height:80px}
+.rubric-box{background:color-mix(in srgb,var(--accent-2) 7%,var(--surface));border:1px solid color-mix(in srgb,var(--accent-2) 26%,var(--outline));
+  border-radius:var(--radius);padding:14px}
+html.dark .answer-box{background:color-mix(in srgb,var(--teal) 12%,#0d0d0d)}
+html.dark .rubric-box{background:color-mix(in srgb,var(--accent-2) 14%,#0d0d0d)}
+.quick-marks .chip{min-width:40px;justify-content:center;font-family:"IBM Plex Mono",monospace}
+.quick-marks .chip.on{background:var(--teal);color:#fff;border-color:var(--teal)}
+html.dark .quick-marks .chip.on{color:#0a0014}
