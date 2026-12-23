@@ -37,7 +37,9 @@ create table if not exists plans(id integer primary key,grade int,title text,pri
 create table if not exists plan_lessons(plan int,lesson int,primary key(plan,lesson));
 create table if not exists perms(user int primary key,p text);
 create table if not exists exams(lesson int primary key,pass int,q text);
-create table if not exists attempts(id integer primary key,user int,lesson int,pct int,created_at int);
+create table if not exists attempts(id integer primary key,user int,lesson int,pct int,created_at int,pending int default 0,mcq int default 0,essay_total int default 0,total_marks int default 0);
+create table if not exists essays(id integer primary key,attempt int,user int,lesson int,qindex int,text text,mark int,note text,created_at int,graded_at int);
+create table if not exists parent_reports(id integer primary key,student int,kind text,message text,sent_at int,sent_by int,created_at int);
 create table if not exists prices(lesson int primary key,price int);
 create table if not exists pays(id integer primary key,user int,lesson int,price int,method text,sender text,img_path text,status text,created_at int,reviewed_by int,reviewed_at int,unique(user,lesson,status) on conflict ignore);
 create table if not exists settings(k text primary key,v text);
@@ -132,6 +134,29 @@ def audit(c, u, action, target='', detail='', ip=''):
 
 PHONE_RE = re.compile(r'01[0125][0-9]{8}')
 
+
+def parse_exam(text):
+    """سطر للسؤال + اختيارات، الصح بنجمة، سطر فاضي بين الأسئلة. سؤال بسطر واحد = مقالي (4 درجات)."""
+    qs = []
+    for block in re.split(r'\n\s*\n', text.replace('\r', '')):
+        lines = [x.strip() for x in block.strip().split('\n') if x.strip()]
+        if not lines:
+            continue
+        if len(lines) == 1:
+            need(len(lines[0]) >= 5, 'السؤال المقالي قصير')
+            qs.append({'t': lines[0], 'type': 'essay', 'p': 4})
+            continue
+        t, *o = lines
+        right = [i for i, x in enumerate(o) if x.startswith('*')]
+        need(len(o) >= 2 and len(right) == 1, 'كل سؤال محتاج اختيارين على الأقل وإجابة واحدة بنجمة')
+        need(len(o) <= 6, 'أقصى 6 اختيارات')
+        qs.append({'t': t, 'type': 'mcq', 'o': [x.lstrip('*').strip() for x in o], 'c': right[0], 'p': 1})
+    need(0 < len(qs) <= 50, 'الامتحان فاضي أو طويل')
+    return qs
+
+def total_marks(qs):
+    return sum(int(q.get('p', 1)) for q in qs)
+
 def lessons_for(c, u):
     rows = c.execute("""
       select l.*, coalesce(p.price,0) as price,
@@ -149,11 +174,12 @@ def lessons_for(c, u):
         l['pending'] = bool(l['pending'])
         ex = c.execute('select * from exams where lesson=?', (l['id'],)).fetchone()
         if ex:
-            n, best = c.execute('select count(*),max(pct) from attempts where user=? and lesson=?', (u['id'], l['id'])).fetchone()
+            n, best = c.execute('select count(*),max(pct) from attempts where user=? and lesson=? and pending=0', (u['id'], l['id'])).fetchone()
+            waiting = c.execute('select count(*) from attempts where user=? and lesson=? and pending=1', (u['id'], l['id'])).fetchone()[0]
             passed = best is not None and best >= ex['pass']
-            l['exam'] = {'best': best, 'passed': passed, 'left': max(0, 3 - n), 'q': []}
-            if l['open'] and not passed and n < 3:
-                l['exam']['q'] = [{'t': q['t'], 'o': q['o']} for q in json.loads(ex['q'])]
+            l['exam'] = {'best': best, 'passed': passed, 'left': max(0, 3 - n - waiting), 'waiting': waiting, 'q': []}
+            if l['open'] and not passed and n + waiting < 3:
+                l['exam']['q'] = [{'t': q['t'], 'type': q.get('type', 'mcq'), 'o': q.get('o', []), 'p': q.get('p', 1)} for q in json.loads(ex['q'])]
             if (l['open'] or l['wait']) and not passed: blocked = True
         h = c.execute('select q from hw where lesson=?', (l['id'],)).fetchone()
         if h and l['open']:
@@ -258,6 +284,13 @@ def api(c, path, d, u, ip=''):
             out['pays'] = [dict(r) for r in c.execute("select p.id,p.price,p.method,p.sender,p.img_path,u.name,u.phone,coalesce(l.title,n.title) title from pays p join users u on u.id=p.user left join lessons l on l.id=p.lesson left join plans n on n.id=-p.lesson where p.status='pending' order by p.id")]
             out['answers'] = [dict(r) for r in c.execute('select a.id,a.answer,u.name,l.title,h.q from answers a join users u on u.id=a.user join lessons l on l.id=a.lesson join hw h on h.lesson=a.lesson where a.mark is null')]
             out['orders'] = [dict(r) for r in c.execute("select o.id,o.address,o.status,u.name,u.phone,b.title,b.price from orders o join users u on u.id=o.user join booklets b on b.id=o.booklet where o.status!='delivered'")]
+            out['essays'] = [dict(r) for r in c.execute("select e.id,e.text,e.qindex,e.created_at,u.name student,l.title lesson,a.pct,a.total_marks,(select q from exams x where x.lesson=e.lesson) examq from essays e join users u on u.id=e.user join lessons l on l.id=e.lesson join attempts a on a.id=e.attempt where e.mark is null order by e.id")]
+            out['stats'] = {'students': c.execute("select count(*) n from users where role='student'").fetchone()['n'],
+                            'pending': c.execute("select count(*) n from pays where status='pending'").fetchone()['n'],
+                            'ungraded': c.execute("select count(*) n from essays where mark is null").fetchone()['n'],
+                            'revenue': c.execute("select coalesce(sum(price),0) v from pays where status='approved'").fetchone()['v'],
+                            'by_grade': {str(r['grade']): r['n'] for r in c.execute("select grade,count(*) n from users where role='student' group by grade")}}
+            out['reports'] = [dict(r) for r in c.execute("select student,max(sent_at) sent_at from parent_reports group by student")]
             if u['role'] == 'teacher':
                 out['assistants'] = [dict(r) for r in c.execute("select u.id,u.name,u.phone,p.p from users u left join perms p on p.user=u.id where u.role='assistant'")]
             # students + reports, batched (no N+1)
@@ -301,6 +334,17 @@ def api(c, path, d, u, ip=''):
         return out
 
     # ---------- student actions ----------
+    if path == 'results' and not staff:
+        rows = [dict(r) for r in c.execute('''select a.id,a.lesson,a.pct,a.pending,a.created_at,l.title,
+            (select count(*) from attempts x where x.user=a.user and x.lesson=a.lesson) tries
+            from attempts a join lessons l on l.id=a.lesson where a.user=? order by a.id desc''', (u['id'],))]
+        graded = [r for r in rows if not r['pending']]
+        avg = round(sum(r['pct'] for r in graded) / len(graded)) if graded else 0
+        b = board(c, u['grade'])
+        rank = next((n for n, r in enumerate(b, 1) if r['id'] == u['id']), None)
+        return {'attempts': rows, 'average': avg, 'rank': rank,
+                'points': next((r['points'] for r in b if r['id'] == u['id']), 0)}
+
     if path == 'redeem' and not staff:
         rate('redeem:%d' % u['id'], 10, 600)
         code = s('code').upper()
@@ -340,9 +384,21 @@ def api(c, path, d, u, ip=''):
         need(l and l.get('exam') and l['exam']['q'], 'الامتحان غير متاح')
         q = json.loads(c.execute('select q from exams where lesson=?', (l['id'],)).fetchone()['q'])
         need(len(q) > 0, 'الامتحان غير متاح')
-        pct = round(100 * sum(s('q%d' % i) == str(x['c']) for i, x in enumerate(q)) / len(q))
-        c.execute('insert into attempts(user,lesson,pct,created_at) values(?,?,?,?)', (u['id'], l['id'], pct, int(time.time())))
-        return {'pct': pct}
+        mcq = 0
+        essays = []
+        for i, x in enumerate(q):
+            if x.get('type') == 'essay':
+                essays.append((i, s('q%d' % i)[:3000]))
+            elif s('q%d' % i) == str(x['c']):
+                mcq += int(x.get('p', 1))
+        tm = total_marks(q)
+        pct = round(100 * mcq / tm) if tm else 0
+        cur = c.execute('insert into attempts(user,lesson,pct,created_at,pending,mcq,essay_total,total_marks) values(?,?,?,?,?,?,?,?)',
+                        (u['id'], l['id'], pct, int(time.time()), 1 if essays else 0, mcq, 0, tm))
+        for i, txt in essays:
+            c.execute('insert into essays(attempt,user,lesson,qindex,text,created_at) values(?,?,?,?,?,?)',
+                      (cur.lastrowid, u['id'], l['id'], i, txt, int(time.time())))
+        return {'pct': pct, 'waiting_manual': bool(essays)}
 
     if path == 'pay' and not staff:
         rate('pay:%d' % u['id'], 10, 3600)
@@ -411,15 +467,7 @@ def api(c, path, d, u, ip=''):
 
     if path == 'exam':
         need(c.execute('select 1 from lessons where id=?', (num('lesson'),)).fetchone() and 1 <= num('pass') <= 100, 'درجة النجاح من 1 إلى 100')
-        q = []
-        for block in re.split(r'\n\s*\n', s('text').replace('\r', '')):
-            if not block.strip(): continue
-            t, *o = [x.strip() for x in block.strip().split('\n')]
-            right = [i for i, x in enumerate(o) if x.startswith('*')]
-            need(len(o) >= 2 and len(right) == 1, 'كل سؤال محتاج اختيارين على الأقل وإجابة واحدة بنجمة')
-            need(len(o) <= 6, 'أقصى 6 اختيارات')
-            q.append({'t': t, 'o': [x.lstrip('*').strip() for x in o], 'c': right[0]})
-        need(0 < len(q) <= 50, 'الامتحان فاضي أو طويل')
+        q = parse_exam(s('text'))
         c.execute('insert or replace into exams values(?,?,?)', (num('lesson'), num('pass'), json.dumps(q, ensure_ascii=False)))
         audit(c, u, 'exam.set', num('lesson'), '%d سؤال' % len(q))
         return {}
@@ -427,6 +475,27 @@ def api(c, path, d, u, ip=''):
     if path == 'homework':
         need(c.execute('select 1 from lessons where id=?', (num('lesson'),)).fetchone() and 0 < len(s('text')) <= 3000, 'اكتب أسئلة الواجب')
         c.execute('insert or replace into hw values(?,?)', (num('lesson'), s('text')))
+        return {}
+
+    if path == 'essay_mark':
+        need(s('mark').isdigit() and 0 <= int(s('mark')) <= 100, 'الدرجة غير صحيحة')
+        row = c.execute('select e.*,a.id attempt_id,a.mcq,a.total_marks from essays e join attempts a on a.id=e.attempt where e.id=?', (num('id'),)).fetchone()
+        need(row, 'الإجابة غير موجودة')
+        c.execute('update essays set mark=?,note=?,graded_at=? where id=?', (num('mark'), s('note')[:300], int(time.time()), num('id')))
+        left = c.execute('select count(*) n from essays where attempt=? and mark is null', (row['attempt_id'],)).fetchone()['n']
+        if left == 0:
+            got = c.execute('select coalesce(sum(mark),0) v from essays where attempt=?', (row['attempt_id'],)).fetchone()['v']
+            tm = row['total_marks'] or 1
+            pct = round(100 * (row['mcq'] + got) / tm)
+            c.execute('update attempts set pct=?,pending=0,essay_total=? where id=?', (pct, got, row['attempt_id']))
+            c.execute('update essays set mark=mark where attempt=?', (row['attempt_id'],))
+        audit(c, u, 'essay.mark', num('id'), num('mark'))
+        return {'ok': True, 'waiting': left}
+
+    if path == 'parent_sent':
+        need(c.execute("select 1 from users where id=? and role='student'", (num('student'),)).fetchone(), 'الطالب غير موجود')
+        c.execute('insert into parent_reports(student,kind,message,sent_at,sent_by,created_at) values(?,?,?,?,?,?)',
+                  (num('student'), s('kind') or 'exam', s('message')[:1000], int(time.time()), u['id'], int(time.time())))
         return {}
 
     if path == 'mark':
@@ -679,7 +748,7 @@ class H(BaseHTTPRequestHandler):
             path = urlparse(self.path).path.removeprefix('/api/')
             if path in ('apikey', 'chat', 'approve', 'stats'):
                 need(u, 'سجّل الدخول', 401)
-                need(u['role'] == 'teacher', 'غير مسموح', 403)
+                need(u['role'] == 'teacher' or (path == 'stats' and 'students' in perms_of(c, u)), 'غير مسموح', 403)
                 out = staff_extra(c, path, d, u, ip)
             else:
                 out = api(c, path, d, u, ip)
@@ -698,6 +767,8 @@ class H(BaseHTTPRequestHandler):
                 self.wfile.write(body)
                 return
             self.send(200, json.dumps(out, ensure_ascii=False).encode(), 'application/json', tok)
+            if path not in ('home', 'results', 'stats'):
+                backup.schedule(DB_PATH)
         except Err as e:
             self.send(e.code, json.dumps({'error': str(e)}, ensure_ascii=False).encode(), 'application/json')
         except (ValueError, KeyError, TypeError):

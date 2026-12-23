@@ -106,3 +106,19 @@ def on_shutdown(db_path):
         signal.signal(signal.SIGINT, handler)
     except Exception:
         pass
+
+
+_last = 0.0
+_sched_lock = threading.Lock()
+
+def schedule(db_path, min_gap=10):
+    """نسخة سريعة بعد أي تعديل، بحد أدنى 10 ثواني بين النسخ."""
+    global _last
+    if not enabled():
+        return
+    now = time.time()
+    with _sched_lock:
+        if now - _last < min_gap:
+            return
+        _last = now
+    threading.Thread(target=upload, args=(db_path,), daemon=True).start()

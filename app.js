@@ -26,13 +26,13 @@ function topbar(right = "") {
   return `<header class="top"><div class="container">${brand()}<div class="spacer"></div>
     <button class="btn btn-ghost btn-sm" onclick="theme()">☾</button>${right}</div></header>`;
 }
-const STUDENT_NAV = [["#/", "الرئيسية", "⌂"], ["#/lessons", "حصصي", "▤"], ["#/booklets", "المذكرات", "▣"], ["#/board", "الأوائل", "★"], ["#/account", "حسابي", "☺"]];
+const STUDENT_NAV = [["#/", "الرئيسية", "⌂"], ["#/lessons", "حصصي", "▤"], ["#/results", "نتائجي", "◈"], ["#/board", "الأوائل", "★"], ["#/booklets", "المذكرات", "▣"], ["#/account", "حسابي", "☺"]];
 function studentShell(inner, active) {
   return `${topbar(`<a class="row" href="#/account" style="gap:8px"><span class="avatar">${esc((H?.name || "؟")[0])}</span><span class="small" style="font-weight:700">${esc(H?.name || "")}</span></a>`)}
   <main><div class="container">${inner}</div></main>
   <div class="bottom-nav">${STUDENT_NAV.map(([h, l, i]) => `<a href="${h}" class="${active === h ? "active" : ""}"><span class="ico">${i}</span>${l}</a>`).join("")}</div>`;
 }
-const ADMIN_TABS = [["payments", "طلبات الدفع"], ["students", "الطلاب"], ["content", "المحتوى"], ["ai", "المساعد"], ["settings", "الإعدادات"]];
+const ADMIN_TABS = [["stats", "الإحصائيات"], ["content", "الكورسات والحصص"], ["exams", "الامتحانات والواجبات"], ["grading", "التصحيح اليدوي"], ["payments", "طلبات الدفع"], ["codes", "أكواد التفعيل"], ["students", "الطلاب"], ["parents", "متابعة ولي الأمر"], ["notes", "المذكرات والطلبات"], ["board", "لوحة الشرف"], ["assistants", "المساعدين"], ["ai", "المساعد الذكي"], ["settings", "الإعدادات"]];
 function adminShell(inner, active) {
   return `${topbar(`<span class="badge">لوحة المدرس</span><button class="btn btn-outline btn-sm" onclick="logout()">خروج</button>`)}
   <main><div class="container"><div class="side">
@@ -108,12 +108,12 @@ function lessonCard(l) {
   const hw = l.hw ? (l.hw.done ? `<span class="badge ${l.hw.done.mark == null ? "warn" : "ok"}">${l.hw.done.mark == null ? "واجب مستني التصحيح" : "واجب: " + l.hw.done.mark + "/100"}</span>`
     : `<button class="btn btn-outline btn-sm" onclick="doHomework(${l.id})">حل الواجب</button>`) : "";
   return `<div class="card col" style="gap:10px">
-    <div class="row between"><h3>${esc(l.title)}</h3>${l.free ? '<span class="badge ok">مجاني</span>' : ""}</div>
+    <div class="row between"><h3><a href="#/course/${l.course_id}">${esc(l.title)}</a></h3>${l.free ? '<span class="badge ok">مجاني</span>' : ""}</div>
     ${l.open ? player(l) : `<div class="empty">${l.wait ? "🔒 انجح في امتحان الحصة اللي قبلها" : l.pending ? "⏳ طلب الدفع تحت المراجعة" : "🔒 محتاجة كود أو دفع"}</div>`}
     <div class="row wrap" style="gap:8px">
       ${l.pdf ? `<button class="btn btn-outline btn-sm" onclick="getPdf(${l.id})">تحميل الملزمة</button>` : ""}
       ${exam}${hw}
-      ${!l.open && !l.wait && !l.pending && l.price ? `<button class="btn btn-amber btn-sm" onclick="payForm(${l.id}, ${l.price})">ادفع ${money(l.price)}</button>` : ""}
+      ${!l.open && !l.wait && !l.pending && l.price ? `<button class="btn btn-amber btn-sm" onclick="location.hash='#/buy/${l.id}'">ادفع ${money(l.price)}</button>` : ""}
     </div>
     ${l.hw && l.hw.done && l.hw.done.note ? `<div class="muted small">ملاحظة المدرس: ${esc(l.hw.done.note)}</div>` : ""}
   </div>`;
@@ -128,6 +128,30 @@ function studentView(hash) {
     return studentShell(`<h1>المذكرات المطبوعة</h1><div class="grid g2">${(H.booklets || []).map((b) => `<div class="card col"><h3>${esc(b.title)}</h3>
       <strong class="mono">${money(b.price)}</strong><button class="btn btn-primary btn-sm" onclick="orderBooklet(${b.id})">اطلب المذكرة</button></div>`).join("") || '<div class="empty">لا توجد مذكرات</div>'}</div>
       <h2>طلباتي</h2><div class="list">${(H.orders || []).map((o) => `<div class="item"><span class="grow">${esc(o.title)}</span><span class="badge">${({ new: "تم الطلب", shipped: "في الطريق", delivered: "وصلت" })[o.status] || o.status}</span></div>`).join("") || '<p class="muted small">لا توجد طلبات</p>'}</div>`, "#/booklets");
+  }
+  if (hash.startsWith("#/course/")) {
+    const id = Number(hash.split("/")[2]);
+    const ls = (H.lessons || []).filter((l) => l.course_id === id);
+    const c = (H.plans || []).find((p) => -p.id === id) || { title: ls[0] ? ls[0].title : "الكورس", price: 0 };
+    return studentShell(`<div class="col"><div class="row between wrap"><h1>${esc(c.title)}</h1><a class="btn btn-outline btn-sm" href="#/lessons">رجوع</a></div>
+      <div class="list">${ls.map((l) => `<div class="item ${l.open ? "" : "locked"}"><div class="grow"><div class="t">${esc(l.title)}</div>
+        <div class="muted small">${l.free ? "مجاني • " : ""}${l.open ? "مفتوحة" : l.wait ? "مغلقة — انجح في امتحان الحصة السابقة" : "تحتاج دفع أو كود"}</div></div>
+        ${l.open ? `<a class="btn btn-primary btn-sm" href="#/lesson/${l.id}">مشاهدة</a>` : l.price ? `<a class="btn btn-amber btn-sm" href="#/buy/${l.id}">ادفع ${money(l.price)}</a>` : '<span class="badge warn">مغلقة</span>'}</div>`).join("") || '<div class="empty">لا توجد حصص</div>'}</div></div>`, "#/lessons");
+  }
+  if (hash.startsWith("#/buy/")) {
+    const id = Number(hash.split("/")[2]);
+    const l = (H.lessons || []).find((x) => x.id === id) || {};
+    return studentShell(`<div class="col"><h1>الشراء والدفع</h1>
+      <div class="card row between"><div><strong>${esc(l.title || "المحتوى")}</strong><div class="muted small">تفعيل لمدة 30 يوماً</div></div><strong class="mono">${money(l.price || 0)}</strong></div>
+      <div class="card col"><h3>حوّل على</h3><p class="mono">${esc(H.numbers || "—")}</p>
+        <label class="field"><span>وسيلة الدفع</span><select id="pay_method"><option>InstaPay</option><option>Vodafone Cash</option></select></label>
+        <label class="field"><span>الرقم أو الحساب المحوّل منه</span><input class="input mono" id="pay_sender"></label>
+        <label class="field"><span>صورة الإيصال (PNG أو JPG، أقل من 2 ميجا)</span><input class="input" type="file" id="pay_img" accept="image/png,image/jpeg"></label>
+        <button class="btn btn-primary" onclick="submitPay(${id},'lesson')">إرسال طلب الدفع للمراجعة</button>
+        <div id="paymsg"></div></div></div>`, "#/lessons");
+  }
+  if (hash.startsWith("#/results")) {
+    return studentShell(`<div class="col" id="resultsBox"><h1>النتائج والدرجات</h1><div class="muted">جارٍ التحميل…</div></div>`, "#/results") + loadResults();
   }
   if (hash.startsWith("#/account")) {
     return studentShell(`<h1>حسابي</h1><div class="card col">
@@ -153,8 +177,11 @@ function studentView(hash) {
 
 /* ---------- admin ---------- */
 function adminView(hash) {
-  const tab = (hash.split("/")[2] || "payments");
-  const body = tab === "students" ? studentsTab() : tab === "content" ? contentTab() : tab === "ai" ? aiTab() : tab === "settings" ? settingsTab() : paymentsTab();
+  const tab = (hash.split("/")[2] || "stats");
+  const T = { stats: statsTab, content: contentTab, exams: examsTab, grading: gradingTab, payments: paymentsTab,
+    codes: codesTab, students: studentsTab, parents: parentsTab, notes: notesTab, board: boardTab,
+    assistants: assistantsTab, ai: aiTab, settings: settingsTab };
+  const body = (T[tab] || statsTab)();
   return adminShell(body, tab);
 }
 function paymentsTab() {
@@ -306,3 +333,146 @@ window.addEventListener("hashchange", render);
   try { H = await call("home"); } catch { H = null; }
   render();
 })();
+
+/* ---------- results ---------- */
+async function loadResults() {
+  try {
+    const r = await call("results");
+    const box = document.getElementById("resultsBox");
+    if (!box) return;
+    box.innerHTML = `<h1>النتائج والدرجات</h1>
+      <div class="grid g3"><div class="stat"><div class="k">${r.average}%</div><div class="l">المعدل</div></div>
+        <div class="stat"><div class="k">${r.rank || "—"}</div><div class="l">ترتيبك</div></div>
+        <div class="stat"><div class="k">${Math.round(r.points || 0)}</div><div class="l">النقاط</div></div></div>
+      <div class="table-wrap"><table><thead><tr><th>الاختبار</th><th>التاريخ</th><th>الدرجة</th><th>الحالة</th></tr></thead><tbody>
+      ${(r.attempts || []).map((a) => `<tr><td>${esc(a.title)}</td><td class="small">${dOnly(a.created_at * 1000)}</td>
+        <td class="mono">${a.pct}%</td>
+        <td>${a.pending ? '<span class="badge warn">بانتظار تصحيح المقالي</span>' : a.pct >= 60 ? '<span class="badge ok">ناجح</span>' : '<span class="badge err">لم تنجح</span>'}</td></tr>`).join("") || '<tr><td colspan="4" class="center muted">لا توجد نتائج بعد</td></tr>'}
+      </tbody></table></div>`;
+  } catch (e) { const b = document.getElementById("resultsBox"); if (b) b.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
+
+/* ---------- admin: stats, exams, grading, codes, parents, notes, board, assistants ---------- */
+function statsTab() {
+  const st = H.stats || { by_grade: {} };
+  return `<h1>الإحصائيات</h1>
+    <div class="grid g4">
+      <div class="stat"><div class="k">${st.students || 0}</div><div class="l">الطلاب</div></div>
+      <div class="stat"><div class="k">${money(st.revenue || 0)}</div><div class="l">إجمالي المحصّل</div></div>
+      <div class="stat"><div class="k">${st.pending || 0}</div><div class="l">طلبات دفع معلقة</div></div>
+      <div class="stat"><div class="k">${st.ungraded || 0}</div><div class="l">مقالي للتصحيح</div></div>
+    </div>
+    <div class="card col" style="margin-top:16px"><h3>توزيع الطلاب على الصفوف</h3>
+      ${[3, 2, 1].map((g) => { const n = (st.by_grade || {})[g] || 0; const pct = st.students ? Math.round((n / st.students) * 100) : 0;
+        return `<div><div class="row between small"><span>الصف ${g}</span><span>${n} (${pct}%)</span></div><div class="progress"><i style="width:${pct}%"></i></div></div>`; }).join("")}</div>`;
+}
+function examsTab() {
+  return `<h1>الامتحانات والواجبات</h1>
+    <div class="grid g2">
+      <div class="card col"><h3>امتحان أو واجب</h3>
+        <label class="field"><span>الحصة</span><select id="e_lesson">${(H.lessons || []).map((l) => `<option value="${l.id}">${esc(l.title)}</option>`).join("")}</select></label>
+        <label class="field"><span>درجة النجاح %</span><input class="input mono" id="e_pass" type="number" value="60"></label>
+        <label class="field"><span>الأسئلة</span><textarea id="e_text" rows="10" placeholder="سؤال اختيار:\nاختيار\n*الإجابة الصح\n\nسؤال مقالي (سطر واحد بس):\nفسّر العلاقة بين القوة الدافعة وفرق الجهد"></textarea></label>
+        <p class="hint">سطر واحد = سؤال مقالي (4 درجات، تصحيح يدوي). سطر + اختيارات = اختياري (درجة لكل سؤال).</p>
+        <button class="btn btn-primary" onclick="setExam()">حفظ الامتحان</button></div>
+      <div class="card col"><h3>الحصص والأسعار</h3>
+        <div class="list">${(H.lessons || []).map((l) => `<div class="item"><div class="grow"><div class="t">${esc(l.title)}</div><div class="muted small">صف ${l.grade} • ${l.free ? "مجاني" : money(l.price)}</div></div>
+          <button class="btn btn-outline btn-sm" onclick="setPriceFor(${l.id})">سعر</button></div>`).join("")}</div></div>
+    </div>`;
+}
+function gradingTab() {
+  const list = H.essays || [];
+  return `<h1>التصحيح اليدوي</h1>
+    <p class="muted small">${list.length} إجابة بانتظار التصحيح</p>
+    <div class="col">${list.map((e) => `<div class="card col" style="gap:8px">
+      <div class="row between"><strong>${esc(e.student)}</strong><span class="muted small">${esc(e.lesson)}</span></div>
+      <div class="small" style="white-space:pre-wrap">${esc(essayQuestion(e))}</div>
+      <div class="okbox small" style="white-space:pre-wrap">${esc(e.text || "(فاضي)")}</div>
+      <div class="row" style="gap:8px"><input class="input mono" id="m_${e.id}" type="number" placeholder="الدرجة من 100" style="max-width:160px">
+        <input class="input" id="n_${e.id}" placeholder="ملاحظة للطالب" style="max-width:260px">
+        <button class="btn btn-primary btn-sm" onclick="markEssay(${e.id})">اعتماد الدرجة</button></div></div>`).join("") || '<div class="empty">لا توجد إجابات بانتظار التصحيح</div>'}</div>`;
+}
+function essayQuestion(e) {
+  try { const q = JSON.parse(e.examq || "[]")[e.qindex]; return q ? q.t : ""; } catch { return ""; }
+}
+function codesTab() {
+  return `<h1>أكواد التفعيل</h1>
+    <div class="card col"><h3>توليد أكواد</h3>
+      <label class="field"><span>الحصة</span><select id="c_lesson">${(H.lessons || []).map((l) => `<option value="${l.id}">${esc(l.title)}</option>`).join("")}</select></label>
+      <label class="field"><span>العدد (حتى 200)</span><input class="input mono" id="c_count" type="number" value="10"></label>
+      <button class="btn btn-primary" onclick="genCodes()">توليد</button><div id="codesOut"></div></div>`;
+}
+function parentsTab() {
+  return `<h1>متابعة ولي الأمر</h1><div class="table-wrap"><table><thead><tr><th>الطالب</th><th>ولي الأمر</th><th>التقرير الجاهز</th><th>إجراء</th></tr></thead><tbody>
+    ${(H.students || []).map((s) => `<tr><td>${esc(s.name)}</td><td class="mono small">${esc(s.parent || "")}</td>
+      <td class="small" style="max-width:420px;white-space:pre-wrap">${esc(s.report || "")}</td>
+      <td><div class="row" style="gap:6px"><a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="https://wa.me/2${esc(s.parent)}?text=${encodeURIComponent(s.report || "")}">فتح واتساب</a>
+      <button class="btn btn-primary btn-sm" onclick="markSent(${s.id})">تم الإرسال</button></div></td></tr>`).join("")}
+  </tbody></table></div>`;
+}
+function notesTab() {
+  return `<h1>المذكرات والطلبات</h1>
+    <div class="card col"><h3>مذكرة جديدة</h3>
+      <div class="grid g2"><label class="field"><span>الصف</span><select id="b_grade"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option></select></label>
+        <label class="field"><span>الاسم</span><input class="input" id="b_title"></label>
+        <label class="field"><span>السعر</span><input class="input mono" id="b_price" type="number"></label></div>
+      <button class="btn btn-primary" onclick="addBooklet()">إضافة</button></div>
+    <h2>الطلبات</h2><div class="table-wrap"><table><thead><tr><th>الطالب</th><th>المذكرة</th><th>العنوان</th><th>الحالة</th><th></th></tr></thead><tbody>
+      ${(H.orders || []).map((o) => `<tr><td>${esc(o.name)}<div class="muted small mono">${esc(o.phone || "")}</div></td><td>${esc(o.title)}</td>
+        <td class="small">${esc(o.address || "")}</td><td><span class="badge">${({ new: "جديد", shipped: "تم الشحن", delivered: "تم التسليم" })[o.status] || o.status}</span></td>
+        <td><div class="row" style="gap:6px"><button class="btn btn-outline btn-sm" onclick="orderStatus(${o.id},'shipped')">اتشحنت</button>
+          <button class="btn btn-primary btn-sm" onclick="orderStatus(${o.id},'delivered')">وصلت</button></div></td></tr>`).join("") || '<tr><td colspan="5" class="center muted">لا توجد طلبات</td></tr>'}
+    </tbody></table></div>`;
+}
+function boardTab() {
+  return `<h1>لوحة الشرف</h1><div class="card col"><p class="muted small">الترتيب بيتحسب من مجموع أفضل درجة لكل حصة.</p>
+    <div class="table-wrap"><table><thead><tr><th>#</th><th>الطالب</th><th>الصف</th><th>النقاط</th></tr></thead><tbody>
+      ${(H.students || []).slice().sort((a, b) => 0).map((s, i) => `<tr><td class="mono">${i + 1}</td><td>${esc(s.name)}</td><td>${s.grade}</td><td class="mono">—</td></tr>`).join("")}
+    </tbody></table></div></div>`;
+}
+function assistantsTab() {
+  return `<h1>المساعدين والصلاحيات</h1>
+    <div class="card col"><h3>مساعد جديد</h3>
+      <div class="grid g2"><label class="field"><span>الاسم</span><input class="input" id="a_name"></label>
+        <label class="field"><span>الموبايل</span><input class="input mono" id="a_phone"></label>
+        <label class="field"><span>كلمة المرور</span><input class="input" id="a_pw" type="password"></label></div>
+      <div class="row wrap" style="gap:12px">${[["payments", "مراجعة المدفوعات"], ["students", "الطلاب"], ["content", "المحتوى والتصحيح"]].map(([k, l]) => `<label class="row small" style="gap:6px"><input type="checkbox" id="a_${k}"> ${l}</label>`).join("")}</div>
+      <button class="btn btn-primary" onclick="addAssistant()">إضافة</button></div>
+    <div class="list">${(H.assistants || []).map((a) => `<div class="item"><div class="grow"><div class="t">${esc(a.name)}</div><div class="muted small mono">${esc(a.phone)} • ${esc(a.p || "بدون صلاحيات")}</div></div>
+      <button class="btn btn-outline btn-sm" onclick="delAssistant(${a.id})">حذف</button></div>`).join("") || '<p class="muted small">لا يوجد مساعدين</p>'}</div>`;
+}
+
+
+/* ---------- extra admin handlers ---------- */
+window.markEssay = async (id) => {
+  const mark = Number($("#m_" + id).value), note = $("#n_" + id).value;
+  try { const r = await call("essay_mark", { id, mark, note }); toast(r.waiting ? "تم حفظ الدرجة" : "تم اعتماد الامتحان"); await reload(); }
+  catch (e) { toast(e.message); }
+};
+window.markSent = async (student) => {
+  try { await call("parent_sent", { student, kind: "exam", message: "تم الإرسال" }); toast("تم"); }
+  catch (e) { toast(e.message); }
+};
+window.addBooklet = async () => {
+  try { await call("booklet", { grade: Number($("#b_grade").value), title: $("#b_title").value, price: Number($("#b_price").value) }); toast("تمت الإضافة"); }
+  catch (e) { toast(e.message); }
+};
+window.orderStatus = async (id, status) => {
+  try { await call("order", { id, status }); toast("تم"); await reload(); } catch (e) { toast(e.message); }
+};
+window.addAssistant = async () => {
+  try {
+    await call("assistant", { name: $("#a_name").value, phone: $("#a_phone").value, password: $("#a_pw").value,
+      payments: $("#a_payments").checked, students: $("#a_students").checked, content: $("#a_content").checked });
+    toast("تمت الإضافة"); await reload();
+  } catch (e) { toast(e.message); }
+};
+window.delAssistant = async (id) => {
+  if (!confirm("حذف المساعد؟")) return;
+  try { await call("remove_assistant", { id }); toast("تم"); await reload(); } catch (e) { toast(e.message); }
+};
+window.setPriceFor = async (lesson) => {
+  const p = prompt("السعر بالجنيه");
+  if (!p) return;
+  try { await call("price", { lesson, price: Number(p) }); toast("تم"); await reload(); } catch (e) { toast(e.message); }
+};
