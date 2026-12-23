@@ -1021,24 +1021,34 @@ window.editHw = async (item, hid) => {
   try { await call("hw_save", { item, id: hid, title, video }); toast("تم"); await reload(); } catch (e) { toast(e.message); }
 };
 function aiTab() {
-  const ai = H.ai || { has_key: false, used: 0, budget: 200000, pct: 0, warn: false };
+  const ai = H.ai || { has_key: false, used: 0, budget: 200000, pct: 0, warn: false, source: "manual", plan: "free" };
+  const planLabel = ({ free: "مجانية", pro: "Pro", custom: "مخصص" })[ai.plan] || "مجانية";
+  const remaining = Math.max(0, Number(ai.budget || 0) - Number(ai.used || 0));
+  const resetTxt = ai.rl_reset ? (isNaN(Date.parse(ai.rl_reset)) ? String(ai.rl_reset) : new Date(ai.rl_reset).toLocaleString("ar-EG")) : "";
+  const live = ai.source === "api";
   return `<h1>المساعد الذكي</h1>
     <div class="card col"><h3>مفتاح Claude (${H.role === "admin" ? "واجهة الأدمن" : "واجهة المدرس"})</h3>
       <div class="row" style="gap:8px"><input class="input mono" id="ai_key" type="password" placeholder="sk-ant-..."><button class="btn btn-primary" onclick="saveKey()">حفظ</button></div>
       <p class="muted small">كل واجهة ليها مفتاحها لوحدها، والمفتاح بيتخزن على السيرفر بس ومش بيرجع للمتصفح.</p>
       <div class="row between"><span class="muted small">حالة المفتاح</span><span class="badge ${ai.has_key ? "ok" : "warn"}">${ai.has_key ? "متظبط" : "مش متظبط"}</span></div></div>
-    <div class="card col"><h3>استهلاك التوكن — من Claude نفسه</h3>
-      ${ai.source === "api"
-        ? `<div class="muted small">متبقي <strong>${Number(ai.budget - ai.used).toLocaleString("en-US")}</strong> توكن من ${Number(ai.budget).toLocaleString("en-US")} (مستخدم ${ai.pct}%).</div>
+    <div class="card col"><div class="row between"><h3>الاستهلاك</h3><span class="badge">باقة ${esc(planLabel)}</span></div>
+      ${live
+        ? `<div class="row between" style="align-items:flex-end">
+             <div><div class="muted small">متبقي</div><strong class="mono" style="font-size:30px">${Number(remaining).toLocaleString("en-US")}</strong><span class="muted small"> توكن</span></div>
+             <div class="muted small" style="text-align:left">مستخدم ${Number(ai.used).toLocaleString("en-US")} من ${Number(ai.budget).toLocaleString("en-US")}<br>${resetTxt ? "يتجدد: " + esc(resetTxt) : ""}</div>
+           </div>
            <div class="progress"><span style="width:${Math.min(100, ai.pct)}%;background:${ai.warn ? "#DC2626" : "var(--teal)"};display:block;height:100%"></span></div>
-           ${ai.warn ? '<div class="err">التوكن قرّب يخلص — اشحن الرصيد.</div>' : ""}
-           <div class="muted small">آخر تحديث من رد Claude: ${ai.rl_at ? new Date(ai.rl_at * 1000).toLocaleString("ar-EG") : "—"}${ai.rl_reset ? " • التجديد: " + esc(ai.rl_reset) : ""}</div>`
+           ${ai.warn ? '<div class="err">التوكن قرّب يخلص — اشحن الرصيد.</div>' : '<div class="muted small">في حدود الباقة.</div>'}
+           <div class="muted small">الأرقام دي من رد Claude نفسه (آخر استدعاء: ${ai.rl_at ? new Date(ai.rl_at * 1000).toLocaleString("ar-EG") : "—"}).</div>`
         : ai.no_remaining
-          ? `<div class="err">Claude مش بيرجّع قيمة «المتبقي» للمفتاح ده، فمش هعرض رقم من عندي. اللي بيتسجل هو عدد التوكن المستخدم فعلًا في كل استدعاء.</div>
-             <div class="muted small">مستخدم لحد دلوقتي: ${Number(ai.used).toLocaleString("en-US")} توكن.</div>`
-          : `<div class="muted small">لسه مفيش أي استدعاء للـAPI بالمفتاح ده، فالأرقام اللي تحت تقديرية (باقة مختارة يدويًا) ومش قراءة حقيقية من Claude.</div>
-             <div class="muted small">مستخدم ${Number(ai.used).toLocaleString("en-US")} من ${Number(ai.budget).toLocaleString("en-US")} توكن (${ai.pct}%).</div>
-             <div class="progress"><span style="width:${Math.min(100, ai.pct)}%;background:${ai.warn ? "#DC2626" : "var(--teal)"}"></span></div>`}
+          ? `<div class="muted small">مستخدم لحد دلوقتي: <strong class="mono">${Number(ai.used).toLocaleString("en-US")}</strong> توكن.</div>
+             <div class="err">Claude مش بيرجّع قيمة «المتبقي» للمفتاح ده، فمش هعرض رقم من عندي.</div>`
+          : `<div class="row between" style="align-items:flex-end">
+               <div><div class="muted small">تقديري (لسه مفيش استدعاء)</div><strong class="mono" style="font-size:30px">${Number(remaining).toLocaleString("en-US")}</strong><span class="muted small"> توكن</span></div>
+               <div class="muted small" style="text-align:left">من ${Number(ai.budget).toLocaleString("en-US")}</div>
+             </div>
+             <div class="progress"><span style="width:${Math.min(100, ai.pct)}%;background:var(--teal);display:block;height:100%"></span></div>
+             <div class="muted small">لسه مفيش أي استدعاء للـAPI بالمفتاح ده، فالرقم ده من الباقة اللي اخترتها تحت. أول ما تستخدم المساعد، الأرقام هتيجي من Claude نفسه.</div>`}
       </div>
     <div class="card col"><h3>باقة المفتاح</h3>
       <p class="muted small">اختار باقة المفتاح (مجانية / Pro / مخصص). الإعداد ده بيتسجل مع المفتاح، والأرقام المعروضة فوق بتيجي من Claude نفسه مش منه.</p>
