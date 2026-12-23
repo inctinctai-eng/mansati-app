@@ -51,7 +51,7 @@ function paint(html) { $("#app").innerHTML = html; }
 function publicView() {
   return `${topbar()}<main><div class="container col" style="max-width:520px">
     <div class="hero" style="padding:28px;border-radius:18px">
-      <h1 style="font-size:24px">منصة ${esc(S.teacher)}</h1>
+      <h1 style="font-size:24px">${esc(S.name)} — منصة تعليمية</h1>
       <p>حصص مسجلة، ملازم، امتحانات بعد كل حصة، ومتابعة لولي الأمر.</p>
     </div>
     <div class="card col">
@@ -98,7 +98,7 @@ window.logout = async () => { try { await call("logout"); } catch {} H = null; l
 /* ---------- student ---------- */
 function player(l) {
   const src = (l.video || "").replace("watch?v=", "embed/");
-  return `<div class="player"><iframe src="${esc(src)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" sandbox="allow-scripts allow-same-origin allow-presentation" referrerpolicy="no-referrer"></iframe>
+  return `<div class="player"><iframe src="${esc(src)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" sandbox="allow-scripts allow-same-origin allow-presentation"></iframe>
     <div class="watermark">${esc(H.name)} • ${esc(H.phone || "")}</div></div>`;
 }
 function lessonCard(l) {
