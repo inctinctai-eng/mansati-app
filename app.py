@@ -236,6 +236,18 @@ def api(c, path, d, u, ip=''):
 
     staff = u['role'] != 'student'
 
+    if path == 'passwd':
+        need(staff, 'غير مسموح', 403)
+        old_pw = s('old_password')
+        new_pw = s('new_password')
+        need(len(new_pw) >= 10, 'كلمة المرور الجديدة 10 حروف على الأقل')
+        row = c.execute('select pw from users where id=?', (u['id'],)).fetchone()
+        need(row and check_pw(old_pw, row['pw']), 'كلمة المرور الحالية غير صحيحة')
+        c.execute('update users set pw=? where id=?', (pw(new_pw), u['id']))
+        c.execute('update sessions set revoked=1 where user=? and token<>?', (u['id'], u['_token']))
+        audit(c, u, 'staff.passwd')
+        return {}
+
     if path == 'home':
         out = {'name': u['name'], 'role': u['role'], 'perms': sorted(perms_of(c, u)) if staff else []}
         r = c.execute("select v from settings where k='numbers'").fetchone()
