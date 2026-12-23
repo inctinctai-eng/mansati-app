@@ -45,7 +45,7 @@ function render() {
   if (H.role === "student") return paint(studentView(hash));
   return paint(adminView(hash));
 }
-function paint(html) { $("#app").innerHTML = html; window.scrollTo(0, 0); }
+function paint(html) { $("#app").innerHTML = html; window.scrollTo(0, 0); if (document.getElementById("resultsBox")) loadResults(); }
 
 /* ---------- public ---------- */
 function publicView() {
@@ -198,7 +198,7 @@ function studentView(hash) {
       </div></div>`, "#/lessons");
   }
   if (hash.startsWith("#/results")) {
-    return studentShell(`<div class="col" id="resultsBox"><h1>النتائج والدرجات</h1><div class="muted">جارٍ التحميل…</div></div>`, "#/results") + loadResults();
+    return studentShell(`<div class="col" id="resultsBox"><h1>النتائج والدرجات</h1><div class="muted">جارٍ التحميل…</div></div>`, "#/results");
   }
   if (hash.startsWith("#/account")) {
     return studentShell(`<h1>حسابي</h1><div class="card col">
