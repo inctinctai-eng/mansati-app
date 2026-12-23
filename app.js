@@ -72,7 +72,7 @@ function studentShell(inner, active) {
   <main><div class="container">${inner}</div></main>
   <div class="bottom-nav">${STUDENT_NAV.map(([h, l, i]) => `<a href="${h}" class="${active === h ? "active" : ""}"><span class="ico">${i}</span>${l}</a>`).join("")}</div>${supportBtn()}`;
 }
-const ADMIN_TABS = [["stats", "الإحصائيات"], ["content", "الكورسات والحصص"], ["exams", "الامتحانات والواجبات"], ["grading", "التصحيح اليدوي"], ["payments", "طلبات الدفع"], ["codes", "أكواد التفعيل"], ["students", "الطلاب"], ["parents", "متابعة ولي الأمر"], ["notes", "المذكرات والطلبات"], ["board", "لوحة الشرف"], ["assistants", "المساعدين"], ["contacts", "تواصل معي"], ["questions", "أسئلة الطلاب"], ["ai", "المساعد الذكي"], ["settings", "الإعدادات"]];
+const ADMIN_TABS = [["stats", "الإحصائيات"], ["content", "الكورسات والحصص"], ["exams", "الامتحانات والواجبات"], ["grading", "التصحيح اليدوي"], ["payments", "طلبات الدفع"], ["codes", "أكواد التفعيل"], ["students", "الطلاب"], ["parents", "متابعة ولي الأمر"], ["notes", "المذكرات والطلبات"], ["board", "لوحة الشرف"], ["assistants", "المساعدين"], ["contacts", "تواصل معي"], ["items", "أجزاء المحاضرات"], ["questions", "أسئلة الطلاب"], ["ai", "المساعد الذكي"], ["settings", "الإعدادات"]];
 function adminShell(inner, active) {
   return `${topbar(`<span class="badge">لوحة المدرس</span><button class="btn btn-outline btn-sm" onclick="logout()">خروج</button>`)}
   <main><div class="container"><div class="side">
@@ -85,7 +85,7 @@ function render() {
   if (H.role === "student") return paint(studentView(hash));
   return paint(adminView(hash));
 }
-function paint(html) { $("#app").innerHTML = html; window.scrollTo(0, 0); if (document.getElementById("resultsBox")) loadResults(); if (document.getElementById("mistakesBox")) loadMistakes(); if (document.getElementById("chatBox")) loadChat(); }
+function paint(html) { $("#app").innerHTML = html; window.scrollTo(0, 0); if (document.getElementById("resultsBox")) loadResults(); if (document.getElementById("mistakesBox")) loadMistakes(); if (document.getElementById("chatBox")) loadChat(); if (document.getElementById("itemBox")) loadItem(); }
 function chatBubble(m, me) {
   const mine = (me === "student" ? m.role === "student" : m.role === "teacher");
   const who = m.role === "teacher" ? "المدرس" : "الطالب";
@@ -123,6 +123,73 @@ window.sendSupport = async () => {
     $("#ch_body").value = ""; $("#ch_imgs").value = ""; $("#ch_imgs_txt").textContent = "مفيش صور مختارة";
     await loadChat();
   } catch (e) { box.innerHTML = '<div class="err">' + esc(e.message) + "</div>"; }
+};
+const ITEM_LABEL = { video: "جزء شرح", quiz: "اختبار على الجزء", homework: "واجب", solution: "حل الواجب", cumulative: "امتحان تراكمي", final: "امتحان نهائي" };
+function itemIcon(kind) {
+  return kind === "video" ? "▶" : kind === "homework" ? "✎" : kind === "solution" ? "🎬" : "؟";
+}
+async function loadItem() {
+  const box = document.getElementById("itemBox");
+  if (!box) return;
+  const id = Number((location.hash || "").split("/")[2] || 0);
+  try {
+    const it = await call("item_get", { item: id });
+    let inner = "";
+    if (it.kind === "video") {
+      inner = `${it.video ? videoEmbed(it.video) : '<div class="empty">الفيديو لسه مش متحدد</div>'}
+        <div class="row" style="gap:8px"><button class="btn btn-primary" onclick="markDone(${it.id})">${it.done ? "شوفته ✓" : "خلصت الجزء ده"}</button>
+        <a class="btn btn-outline" href="#/lessons">رجوع للحصة</a></div>`;
+    } else if (it.kind === "homework" || it.kind === "solution") {
+      inner = `<div class="col" style="gap:10px">${(it.hw || []).map((h, i) => `<div class="card col" style="gap:6px">
+        <div class="row between"><strong>${esc(h.title)}</strong>${it.kind === "solution" ? "" : `<button class="btn btn-outline btn-sm" onclick="showSolution(${h.id})">شوف الحل</button>`}</div>
+        <div id="hwv_${h.id}">${it.kind === "solution" ? (h.video ? videoEmbed(h.video) : '<span class="muted small">مفيش فيديو حل</span>') : ""}</div>
+      </div>`).join("") || '<div class="empty">مفيش أسئلة في الواجب</div>'}
+      <div class="row" style="gap:8px"><button class="btn btn-primary" onclick="markDone(${it.id})">${it.done ? "خلصت ✓" : "خلصت الواجب"}</button>
+      <a class="btn btn-outline" href="#/lessons">رجوع للحصة</a></div></div>`;
+    } else {
+      inner = `<div class="col" style="gap:10px">
+        <div class="muted small">${it.questions.length} سؤال${it.score != null ? " • نتيجتك السابقة: " + it.score + "%" : ""}</div>
+        <div id="quizBox" class="col" style="gap:10px">${it.questions.map((q, qi) => `<div class="card col" style="gap:6px">
+          <div style="font-weight:600;white-space:pre-wrap">${qi + 1}. ${esc(q.t)}</div>
+          <div class="col" style="gap:4px">${(q.o || []).map((o, oi) => `<label class="row small" style="gap:6px"><input type="radio" name="q${qi}" value="${oi}"> ${esc(o)}</label>`).join("")}</div>
+        </div>`).join("")}</div>
+        <div class="row" style="gap:8px"><button class="btn btn-primary" onclick="submitQuiz(${it.id}, ${it.questions.length})">سلّم الاختبار</button>
+        <a class="btn btn-outline" href="#/lessons">رجوع للحصة</a></div>
+        <div id="quizOut"></div></div>`;
+    }
+    box.innerHTML = `<div class="row between wrap"><h1>${esc(it.title)}</h1><span class="badge">${esc(ITEM_LABEL[it.kind] || "")}</span></div>
+      ${it.minutes ? `<div class="muted small">المدة التقريبية: ${it.minutes} دقيقة</div>` : ""}${inner}`;
+  } catch (e) { box.innerHTML = '<div class="err">' + esc(e.message) + "</div>"; }
+}
+window.showSolution = (id) => {
+  const box = document.getElementById("hwv_" + id);
+  const it = (H.items || []).find((x) => x.id === Number((location.hash || "").split("/")[2] || 0));
+  if (!box) return;
+  box.innerHTML = '<div class="muted small">جارٍ التحميل…</div>';
+  call("item_get", { item: it ? it.id : 0 }).then((r) => {
+    const h = (r.hw || []).find((x) => x.id === id);
+    box.innerHTML = h && h.video ? videoEmbed(h.video) : '<span class="muted small">مفيش فيديو حل للسؤال ده</span>';
+  }).catch(() => { box.innerHTML = ""; });
+};
+window.markDone = async (id) => {
+  try { await call("item_done", { item: id }); toast("تم"); await reload(); location.hash = "#/lessons"; }
+  catch (e) { toast(e.message); }
+};
+window.submitQuiz = async (id, n) => {
+  const answers = [];
+  for (let i = 0; i < n; i++) {
+    const sel = document.querySelector(`input[name="q${i}"]:checked`);
+    if (!sel) return toast("جاوب كل الأسئلة الأول");
+    answers.push(sel.value);
+  }
+  try {
+    const r = await call("item_submit", { item: id, answers });
+    document.getElementById("quizOut").innerHTML = `<div class="card col" style="gap:8px">
+      <h3>نتيجتك: ${r.pct}%</h3>
+      ${(r.details || []).map((d, i) => `<div class="small" style="white-space:pre-wrap">${i + 1}. ${d.ok ? "✅" : "❌"} ${esc(d.q)}${d.ok ? "" : `<br><span class="muted">الصح: ${esc(d.right)}</span>`}</div>`).join("")}
+      <div class="row" style="gap:8px"><a class="btn btn-primary btn-sm" href="#/lessons">رجوع للحصة</a></div></div>`;
+    await reload();
+  } catch (e) { toast(e.message); }
 };
 async function loadMistakes() {
   const box = document.getElementById("mistakesBox");
@@ -284,6 +351,9 @@ window.doRegister = async () => {
 window.logout = async () => { try { await call("logout"); } catch {} H = null; try { PUB = await call("pub"); } catch {} location.hash = "#/"; render(); };
 
 /* ---------- student ---------- */
+function itemsFor(lid) {
+  return (H.items || []).filter((x) => Number(x.lesson) === Number(lid)).sort((a, b) => (a.sort || 0) - (b.sort || 0));
+}
 function player(l) {
   const src = (l.video || "").replace("watch?v=", "embed/");
   return `<div class="player"><iframe src="${esc(src)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"></iframe>
@@ -347,7 +417,11 @@ function studentView(hash) {
       : `<div class="item"><span class="grow">واجب الحصة</span><button class="btn btn-outline btn-sm" onclick="doHomework(${l.id})">حل الواجب</button></div>`) : "";
     return studentShell(`<div class="col">
       <div class="row between wrap"><h1>${esc(l.title)}</h1><a class="btn btn-outline btn-sm" href="#/lessons">→ رجوع</a></div>
-      ${player(l)}
+      ${itemsFor(l.id).length ? `<div class="card col" style="gap:8px"><h3>محتوى المحاضرة</h3>
+        <div class="col" style="gap:6px">${itemsFor(l.id).map((it, i) => `<a class="item" href="#/item/${it.id}" style="text-decoration:none;color:inherit">
+          <span class="badge">${i + 1}</span><span class="grow"><strong>${esc(it.title)}</strong><div class="muted small">${esc(ITEM_LABEL[it.kind] || "")}${it.minutes ? " • " + it.minutes + " دقيقة" : ""}</div></span>
+          ${it.done ? '<span class="badge ok">خلصته</span>' : (it.score != null ? `<span class="badge warn">${it.score}%</span>` : "")}
+        </a>`).join("")}</div></div>` : player(l)}
       <div class="card col"><h3>مرفقات الحصة</h3>
         ${l.pdf ? `<div class="item"><span class="grow">ملزمة الحصة (PDF)</span><button class="btn btn-outline btn-sm" onclick="getPdf(${l.id})">تحميل</button></div>` : `<p class="muted small">مفيش مرفقات على الحصة دي.</p>`}
         ${hw}
@@ -382,6 +456,9 @@ function studentView(hash) {
     const list = H.contacts || [];
     return studentShell(`<div class="col" style="gap:14px"><h1>تواصل معي</h1>
       ${list.length ? contactGroups(list) : '<div class="empty">المدرس لسه مضافش لينكات التواصل</div>'}</div>`, "#/contact");
+  }
+  if (hash.startsWith("#/item/")) {
+    return studentShell(`<div class="col" id="itemBox"><div class="muted small">جارٍ التحميل…</div></div>`, "#/lessons");
   }
   if (hash.startsWith("#/buy/")) {
     const id = Number(hash.split("/")[2]);
@@ -476,7 +553,11 @@ function studentView(hash) {
       : `<div class="item"><span class="grow">واجب الحصة</span><button class="btn btn-outline btn-sm" onclick="doHomework(${l.id})">حل الواجب</button></div>`) : "";
     return studentShell(`<div class="col">
       <div class="row between wrap"><h1>${esc(l.title)}</h1><a class="btn btn-outline btn-sm" href="#/lessons">→ رجوع</a></div>
-      ${player(l)}
+      ${itemsFor(l.id).length ? `<div class="card col" style="gap:8px"><h3>محتوى المحاضرة</h3>
+        <div class="col" style="gap:6px">${itemsFor(l.id).map((it, i) => `<a class="item" href="#/item/${it.id}" style="text-decoration:none;color:inherit">
+          <span class="badge">${i + 1}</span><span class="grow"><strong>${esc(it.title)}</strong><div class="muted small">${esc(ITEM_LABEL[it.kind] || "")}${it.minutes ? " • " + it.minutes + " دقيقة" : ""}</div></span>
+          ${it.done ? '<span class="badge ok">خلصته</span>' : (it.score != null ? `<span class="badge warn">${it.score}%</span>` : "")}
+        </a>`).join("")}</div></div>` : player(l)}
       <div class="card col"><h3>مرفقات الحصة</h3>
         ${l.pdf ? `<div class="item"><span class="grow">ملزمة الحصة (PDF)</span><button class="btn btn-outline btn-sm" onclick="getPdf(${l.id})">تحميل</button></div>` : `<p class="muted small">مفيش مرفقات على الحصة دي.</p>`}
         ${hw}
@@ -553,7 +634,7 @@ function studentView(hash) {
 function adminView(hash) {
   const tab = (hash.split("/")[2] || "stats");
   const T = { stats: statsTab, content: contentTab, exams: examsTab, grading: gradingTab, payments: paymentsTab,
-    codes: codesTab, students: studentsTab, parents: parentsTab, notes: notesTab, board: boardTab, contacts: contactsTab, questions: questionsTab,
+    codes: codesTab, students: studentsTab, parents: parentsTab, notes: notesTab, board: boardTab, contacts: contactsTab, items: itemsTab, questions: questionsTab,
     assistants: assistantsTab, ai: aiTab, settings: settingsTab };
   const body = (T[tab] || statsTab)();
   return adminShell(body, tab);
@@ -793,6 +874,83 @@ window.teacherReply = async () => {
   if (!v.trim()) return toast("اكتب الرد");
   try { await call("chat_reply", { thread: window.OPEN_THREAD, body: v }); await reload(); await openThread(window.OPEN_THREAD); }
   catch (e) { const b = $("#trmsg"); if (b) b.innerHTML = '<div class="err">' + esc(e.message) + "</div>"; }
+};
+window.ITEM_LESSON = 0;
+window.EDIT_ITEM = null;
+function itemsTab() {
+  const lessons = H.lessons || [];
+  const lid = window.ITEM_LESSON || (lessons[0] || {}).id || 0;
+  const items = (H.items || []).filter((x) => Number(x.lesson) === Number(lid)).sort((a, b) => (a.sort || 0) - (b.sort || 0));
+  const ed = window.EDIT_ITEM || {};
+  const kind = ed.kind || "video";
+  return `<h1>أجزاء المحاضرات</h1>
+    <p class="muted small">قسّم الحصة لعناصر مرتّبة: جزء شرح (فيديو) → اختبار على الجزء → واجب → حل الواجب (فيديو لكل سؤال) → امتحان تراكمي → امتحان نهائي. الطالب بيمشي عليها بالترتيب.</p>
+    <label class="field" style="max-width:420px"><span>الحصة</span><select onchange="pickItemLesson(this.value)">
+      ${lessons.map((l) => `<option value="${l.id}" ${Number(lid) === Number(l.id) ? "selected" : ""}>${esc(l.title)} — صف ${l.grade}</option>`).join("") || '<option>مفيش حصص</option>'}
+    </select></label>
+    <div class="col" style="gap:8px;margin:12px 0">
+      ${items.map((it, i) => `<div class="card col" style="gap:6px">
+        <div class="row between"><strong>${i + 1}. ${esc(it.title)}</strong><span class="badge">${esc(ITEM_LABEL[it.kind] || it.kind)}</span></div>
+        <div class="muted small">${it.minutes ? it.minutes + " دقيقة • " : ""}${it.lock ? "لازم يجاوب صح عشان يكمّل" : "يمشي عادي لو غلط"}${it.kind === "homework" || it.kind === "solution" ? " • " + (it.hw || []).length + " سؤال" : ""}</div>
+        <div class="row" style="gap:6px;flex-wrap:wrap">
+          <button class="btn btn-outline btn-sm" onclick="moveItem(${it.id}, 'up')">▲</button>
+          <button class="btn btn-outline btn-sm" onclick="moveItem(${it.id}, 'down')">▼</button>
+          <button class="btn btn-outline btn-sm" onclick="editItem(${it.id})">تعديل</button>
+          <button class="btn btn-danger btn-sm" onclick="delItem(${it.id})">حذف</button>
+        </div>
+        ${it.kind === "homework" || it.kind === "solution" ? `<div class="col" style="gap:4px">${(it.hw || []).map((h) => `<div class="row between small"><span>${esc(h.title)}</span><span class="muted mono">${h.video ? "فيديو ✓" : "مفيش فيديو"}</span><button class="btn btn-outline btn-sm" onclick="editHw(${it.id}, ${h.id})">تعديل</button></div>`).join("") || '<span class="muted small">مفيش أسئلة</span>'}
+          <div class="row" style="gap:6px"><input class="input" id="hw_t_${it.id}" placeholder="اسم السؤال (مثال: السؤال الأول)" style="max-width:260px"><input class="input mono" id="hw_v_${it.id}" placeholder="لينك فيديو الحل" style="max-width:300px"><button class="btn btn-primary btn-sm" onclick="addHw(${it.id})">إضافة سؤال</button></div></div>` : ""}
+      </div>`).join("") || '<div class="empty">مفيش عناصر في الحصة دي</div>'}
+    </div>
+    <h2>${ed.id ? "تعديل عنصر" : "إضافة عنصر"}</h2>
+    <div class="card col" style="max-width:680px;gap:10px">
+      <label class="field"><span>النوع</span><select id="it_kind">
+        ${[["video", "جزء شرح (فيديو)"], ["quiz", "اختبار على جزء"], ["homework", "واجب"], ["solution", "حل الواجب"], ["cumulative", "امتحان تراكمي"], ["final", "امتحان نهائي"]].map(([k, l]) => `<option value="${k}" ${kind === k ? "selected" : ""}>${l}</option>`).join("")}
+      </select></label>
+      <label class="field"><span>العنوان</span><input class="input" id="it_title" value="${esc(ed.title || "")}" placeholder="مثال: جزء الشرح (١)"></label>
+      <label class="field"><span>فيديو (يوتيوب أو لينك mp4) — للشرح والحل</span><input class="input mono" id="it_video" value="${esc(ed.video || "")}"></label>
+      <label class="field"><span>المدة التقريبية بالدقايق</span><input class="input mono" id="it_min" type="number" value="${ed.minutes || 0}"></label>
+      <label class="field"><span>أسئلة الاختبار (سطر للسؤال + اختيارات، الصح بنجمة، سطر فاضي بين الأسئلة) — للاختبارات بس</span><textarea class="input" id="it_q" rows="5">${esc(ed.q_text || "")}</textarea></label>
+      <label class="row small" style="gap:6px"><input type="checkbox" id="it_lock" ${ed.lock ? "checked" : ""}> لازم يجاوب صح عشان يكمّل (لو مقفولش: يشوف الصح ويكمّل)</label>
+      <div class="row" style="gap:8px"><button class="btn btn-primary" onclick="saveItem()">${ed.id ? "حفظ التعديل" : "إضافة"}</button>
+      ${ed.id ? '<button class="btn btn-outline" onclick="cancelItem()">إلغاء</button>' : ""}</div>
+      <div id="itmsg"></div>
+    </div>`;
+}
+window.pickItemLesson = (v) => { window.ITEM_LESSON = Number(v); window.EDIT_ITEM = null; render(); };
+window.editItem = (id) => {
+  const it = (H.items || []).find((x) => x.id === id);
+  if (!it) return;
+  let qText = "";
+  try { qText = (JSON.parse(it.q || "[]") || []).map((x) => (x.t || "") + "\n" + (x.o || []).map((o, i) => (i === x.c ? "*" : "") + o).join("\n")).join("\n\n"); } catch { qText = ""; }
+  window.EDIT_ITEM = { id: it.id, kind: it.kind, title: it.title, video: it.video, minutes: it.minutes, lock: it.lock, q_text: qText };
+  render();
+};
+window.cancelItem = () => { window.EDIT_ITEM = null; render(); };
+window.saveItem = async () => {
+  const ed = window.EDIT_ITEM || {};
+  const body = { lesson: window.ITEM_LESSON, kind: $("#it_kind").value, title: $("#it_title").value,
+    video: $("#it_video").value, minutes: Number($("#it_min").value || 0), q: $("#it_q").value, lock: $("#it_lock").checked };
+  if (ed.id) body.id = ed.id;
+  try { await call("item_save", body); window.EDIT_ITEM = null; toast("تم الحفظ"); await reload(); }
+  catch (e) { $("#itmsg").innerHTML = '<div class="err">' + esc(e.message) + "</div>"; }
+};
+window.moveItem = async (id, dir) => { try { await call("item_move", { id, dir }); await reload(); } catch (e) { toast(e.message); } };
+window.delItem = async (id) => { if (!confirm("حذف العنصر؟")) return; try { await call("item_del", { id }); await reload(); } catch (e) { toast(e.message); } };
+window.addHw = async (item) => {
+  const t2 = $("#hw_t_" + item).value, v = $("#hw_v_" + item).value;
+  if (!t2.trim()) return toast("اكتب اسم السؤال");
+  try { await call("hw_save", { item, title: t2, video: v }); toast("تمت الإضافة"); await reload(); } catch (e) { toast(e.message); }
+};
+window.editHw = async (item, hid) => {
+  const it = (H.items || []).find((x) => x.id === item);
+  const h = ((it || {}).hw || []).find((x) => x.id === hid);
+  if (!h) return;
+  const title = prompt("اسم السؤال:", h.title);
+  if (title == null) return;
+  const video = prompt("لينك فيديو الحل:", h.video || "");
+  if (video == null) return;
+  try { await call("hw_save", { item, id: hid, title, video }); toast("تم"); await reload(); } catch (e) { toast(e.message); }
 };
 function aiTab() {
   return `<h1>المساعد الذكي</h1>
