@@ -94,12 +94,20 @@ window.showSignup = () => {
     <div class="grid g2">
       <label class="field"><span>موبايل الطالب</span><input class="input mono" id="r_phone" inputmode="tel"></label>
       <label class="field"><span>موبايل ولي الأمر</span><input class="input mono" id="r_parent" inputmode="tel"></label>
-      <label class="field"><span>المحافظة</span><input class="input" id="r_gov"></label>
-      <label class="field"><span>الصف</span><select id="r_grade"><option value="3">الثالث الثانوي</option><option value="2">الثاني الثانوي</option><option value="1">الأول الثانوي</option></select></label>
+      <label class="field"><span>المحافظة</span><select id="r_gov"><option value="">اختار المحافظة</option>${GOVS.map((g) => `<option value="${g}">${g}</option>`).join("")}</select></label>
+      <label class="field"><span>الصف</span><select id="r_grade" onchange="gradePick()"><option value="3">الثالث الثانوي</option><option value="2">الثاني الثانوي</option><option value="1">الأول الثانوي</option></select></label>
     </div>
-    <label class="field"><span>الرقم القومي (الثالث الثانوي فقط)</span><input class="input mono" id="r_nid" inputmode="numeric"></label>
+    <div id="nid_box"><label class="field"><span>الرقم القومي (١٤ رقم — للثالث الثانوي فقط)</span><input class="input mono" id="r_nid" inputmode="numeric" maxlength="14"></label></div>
     <label class="field"><span>كلمة المرور</span><input class="input" id="r_password" type="password"></label>
     <button class="btn btn-primary btn-block" onclick="doRegister()">إنشاء الحساب</button></div>`;
+  gradePick();
+};
+window.gradePick = () => {
+  const g = Number(($("#r_grade") || {}).value || 0);
+  const box = $("#nid_box");
+  if (!box) return;
+  box.style.display = g === 3 ? "" : "none";
+  if (g !== 3 && $("#r_nid")) $("#r_nid").value = "";
 };
 window.doLogin = async () => {
   try {
@@ -109,8 +117,9 @@ window.doLogin = async () => {
 };
 window.doRegister = async () => {
   try {
+    const gr = Number($("#r_grade").value);
     await call("register", { name: $("#r_name").value, phone: $("#r_phone").value, parent: $("#r_parent").value,
-      gov: $("#r_gov").value, grade: Number($("#r_grade").value), nid: $("#r_nid").value, password: $("#r_password").value });
+      gov: $("#r_gov").value, grade: gr, nid: gr === 3 ? ($("#r_nid") || {}).value || "" : "", password: $("#r_password").value });
     await call("login", { phone: $("#r_phone").value, password: $("#r_password").value, ua: navigator.userAgent });
     await loadHome(); toast("تم إنشاء الحساب"); render();
   } catch (e) { $("#smsg").innerHTML = `<div class="err">${esc(e.message)}</div>`; }

@@ -329,7 +329,7 @@ def api(c, path, d, u, ip=''):
         need(phone != parent, 'رقم ولي الأمر لازم يكون مختلف')
         need(grade in (1, 2, 3), 'اختار الصف')
         need(len(s('password')) >= 8, 'كلمة المرور 8 حروف على الأقل')
-        need(len(s('gov')) <= 40, 'المحافظة غير صحيحة')
+        need(s('gov') in GOVS, 'اختار المحافظة من القايمة')
         h = last = None
         if grade == 3:
             need(re.fullmatch(r'[23][0-9]{13}', s('nid')), 'الرقم القومي 14 رقم')
@@ -450,7 +450,7 @@ def api(c, path, d, u, ip=''):
                         if len(ranked) > 1:
                             lines.append('أقل حصة: %s (%s%%)' % (ranked[-1]['title'], ranked[-1]['pct']))
                 else:
-                    lines.append('امتحانات الأسبوع: مفيش امتحانات اتحلت الأسبوع ده')
+                    lines.append('امتحانات الأسبوع: مفيش امتحانات اتعملت الأسبوع ده')
                 lines.append('واجبات: %d — %d مستني التصحيح' % (whw.get(st['id'], 0), wpend.get(st['id'], 0)))
                 if wpay.get(st['id']):
                     lines.append('مدفوعات الأسبوع: %s ج.م' % wpay[st['id']])
@@ -458,7 +458,7 @@ def api(c, path, d, u, ip=''):
                 if st['stuck']:
                     lines.append('محتاج مراجعة: ' + '، '.join(x['title'] for x in st['stuck'][:3]))
                 lines.append('')
-                lines.append('منصة منصتي — تقرير تلقائي للمدرس')
+                lines.append('تقرير أسبوعي من منصة منصتي')
                 st['week'] = '\n'.join(lines)
             out['board'] = {g: [{'name': r['name'], 'points': r['points'], 'gov': r['gov']} for r in board(c, g)[:10]] for g in (1, 2, 3)}
             out['exam_info'] = {r['lesson']: {'pass': r['pass'], 'q': len(parse_exam(r['q'] or '')), 'text': exam_text(r['src'], r['q'])[:4000], 'minutes': r['minutes'] or 0, 'title': r['title'] or ''} for r in c.execute('select lesson,pass,q,src,minutes,title from exams')}
