@@ -478,8 +478,8 @@ def api(c, path, d, u, ip=''):
                 from threads t join users u on u.id=t.user order by t.last_at desc'''):
                 out['threads'].append(dict(t))
             out['chat_unread'] = sum(x['unread'] for x in out['threads'])
-            out['items'] = [dict(r) for r in c.execute('select id,lesson,kind,title,video,minutes,lock,sort,q from lesson_items order by lesson,sort,id')]
-            for it in out['items']:
+            out['lesson_items'] = [dict(r) for r in c.execute('select id,lesson,kind,title,video,minutes,lock,sort,q from lesson_items order by lesson,sort,id')]
+            for it in out['lesson_items']:
                 it['hw'] = [dict(r) for r in c.execute('select id,title,video from item_hw where item=? order by sort,id', (it['id'],))]
             out['questions'] = [dict(r) for r in c.execute('''select q.*,u.name,u.phone,u.grade,coalesce(l.title,'') lesson
                 from questions q join users u on u.id=q.user left join lessons l on l.id=q.lesson
@@ -587,7 +587,7 @@ def api(c, path, d, u, ip=''):
                 it['score'] = p.get('score')
                 if it['kind'] in ('homework', 'solution'):
                     it['hw'] = hws.get(it['id'], [])
-            out['items'] = items
+            out['lesson_items'] = items
             th = c.execute('select * from threads where user=?', (u['id'],)).fetchone()
             if th:
                 out['unread'] = c.execute("select count(*) n from messages where thread=? and role='teacher' and id>?",

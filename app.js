@@ -163,7 +163,7 @@ async function loadItem() {
 }
 window.showSolution = (id) => {
   const box = document.getElementById("hwv_" + id);
-  const it = (H.items || []).find((x) => x.id === Number((location.hash || "").split("/")[2] || 0));
+  const it = (H.lesson_items || []).find((x) => x.id === Number((location.hash || "").split("/")[2] || 0));
   if (!box) return;
   box.innerHTML = '<div class="muted small">جارٍ التحميل…</div>';
   call("item_get", { item: it ? it.id : 0 }).then((r) => {
@@ -352,7 +352,7 @@ window.logout = async () => { try { await call("logout"); } catch {} H = null; t
 
 /* ---------- student ---------- */
 function itemsFor(lid) {
-  return (H.items || []).filter((x) => Number(x.lesson) === Number(lid)).sort((a, b) => (a.sort || 0) - (b.sort || 0));
+  return (H.lesson_items || []).filter((x) => Number(x.lesson) === Number(lid)).sort((a, b) => (a.sort || 0) - (b.sort || 0));
 }
 function player(l) {
   const src = (l.video || "").replace("watch?v=", "embed/");
@@ -880,7 +880,7 @@ window.EDIT_ITEM = null;
 function itemsTab() {
   const lessons = H.lessons || [];
   const lid = window.ITEM_LESSON || (lessons[0] || {}).id || 0;
-  const items = (H.items || []).filter((x) => Number(x.lesson) === Number(lid)).sort((a, b) => (a.sort || 0) - (b.sort || 0));
+  const items = (H.lesson_items || []).filter((x) => Number(x.lesson) === Number(lid)).sort((a, b) => (a.sort || 0) - (b.sort || 0));
   const ed = window.EDIT_ITEM || {};
   const kind = ed.kind || "video";
   return `<h1>أجزاء المحاضرات</h1>
@@ -919,7 +919,7 @@ function itemsTab() {
 }
 window.pickItemLesson = (v) => { window.ITEM_LESSON = Number(v); window.EDIT_ITEM = null; render(); };
 window.editItem = (id) => {
-  const it = (H.items || []).find((x) => x.id === id);
+  const it = (H.lesson_items || []).find((x) => x.id === id);
   if (!it) return;
   let qText = "";
   try { qText = (JSON.parse(it.q || "[]") || []).map((x) => (x.t || "") + "\n" + (x.o || []).map((o, i) => (i === x.c ? "*" : "") + o).join("\n")).join("\n\n"); } catch { qText = ""; }
@@ -943,7 +943,7 @@ window.addHw = async (item) => {
   try { await call("hw_save", { item, title: t2, video: v }); toast("تمت الإضافة"); await reload(); } catch (e) { toast(e.message); }
 };
 window.editHw = async (item, hid) => {
-  const it = (H.items || []).find((x) => x.id === item);
+  const it = (H.lesson_items || []).find((x) => x.id === item);
   const h = ((it || {}).hw || []).find((x) => x.id === hid);
   if (!h) return;
   const title = prompt("اسم السؤال:", h.title);
