@@ -319,6 +319,12 @@ def api(c, path, d, u, ip=''):
                 st['report'] = '\n'.join(lines if len(lines) > 1 else lines + ['لسه ماحلش أي امتحان أو واجب'])
                 st['stuck'] = [{'id': x['lesson'], 'title': x['title']} for x in sc if x['pass'] and x['tries'] >= 3 and (x['best'] or 0) < x['pass']]
             out['board'] = {g: [{'name': r['name'], 'points': r['points']} for r in board(c, g)[:10]] for g in (1, 2, 3)}
+            out['codes'] = [dict(r) for r in c.execute("""
+                select cd.code, cd.lesson, cd.used_at, coalesce(l.title,n.title) title, u.name used_name, u.phone used_phone
+                from codes cd left join lessons l on l.id=cd.lesson left join plans n on n.id=-cd.lesson
+                left join users u on u.id=cd.used_by order by cd.rowid desc limit 300""")]
+            out['discounts'] = {r['user']: r['pct'] for r in c.execute('select user,pct from discounts')}
+            out['items'] = [{'v': 'l%d' % l['id'], 't': '%s (صف %s)' % (l['title'], l['grade'])} for l in c.execute('select id,title,grade from lessons order by grade,id')]
             if u['role'] == 'assistant':
                 mine = perms_of(c, u)
                 if 'payments' not in mine: out['pays'] = []
@@ -549,7 +555,7 @@ def api(c, path, d, u, ip=''):
 
     if path == 'grant':
         plan = s('item').startswith('p')
-        i = int(s('item').lstrip('p') or 0)
+        i = int(re.sub(r'^[a-z]+', '', s('item')) or 0)
         need(c.execute("select 1 from users where id=? and role='student'", (num('id'),)).fetchone() and c.execute('select 1 from %s where id=?' % ('plans' if plan else 'lessons'), (i,)).fetchone(), 'اختار طالب وحصة')
         c.execute("insert into pays(user,lesson,price,method,status,created_at) values(?,?,0,'exempt','approved',?)", (num('id'), -i if plan else i, int(time.time())))
         audit(c, u, 'student.grant', num('id'), s('item'))

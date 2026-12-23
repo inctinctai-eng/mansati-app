@@ -247,6 +247,268 @@ function studentsTab() {
         <a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="https://wa.me/2${esc(s.parent)}?text=${encodeURIComponent(s.report || "")}">تقرير واتساب</a>
         ${s.online ? `<button class="btn btn-outline btn-sm" onclick="kick(${s.id})">خروج إجباري</button>` : ""}
         <button class="btn btn-outline btn-sm" onclick="setPass(${s.id})">باسورد جديد</button>
+        <button class="btn btn-outline btn-sm" onclick="setDiscount(${s.id})">خصم${(H.discounts || {})[s.id] ? " (" + H.discounts[s.id] + "%)" : ""}</button>
+        <button class="btn btn-outline btn-sm" onclick="grantItem(${s.id})">منح وصول</button>
+        ${(s.stuck || []).map((x) => `<button class="btn btn-outline btn-sm" onclick="reopen(${s.id},${x.id})">فتح ${esc(x.title)}</button>`).join("")}
+      </div></td></tr>`).join("") || '<tr><td colspan="5" class="center muted">لا يوجد طلاب</td></tr>'}
+  </tbody></table></div>`;
+}
+function contentTab() {
+  const grades = [1, 2, 3];
+  return `<h1>المحتوى</h1>
+    <div class="grid g2">
+      <div class="card col"><h3>حصة جديدة</h3>
+        <label class="field"><span>الصف</span><select id="l_grade">${grades.map((g) => `<option value="${g}">${g}</option>`).join("")}</select></label>
+        <label class="field"><span>العنوان</span><input class="input" id="l_title"></label>
+        <label class="field"><span>رابط الفيديو (تضمين)</span><input class="input mono" id="l_video" placeholder="https://www.youtube.com/embed/..."></label>
+        <label class="row small" style="gap:6px"><input type="checkbox" id="l_free"> حصة مجانية</label>
+        <button class="btn btn-primary" onclick="addLesson()">إضافة</button></div>
+      <div class="card col"><h3>سعر حصة</h3>
+        <label class="field"><span>الحصة</span><select id="p_lesson">${(H.lessons || []).map((l) => `<option value="${l.id}">${esc(l.title)} (صف ${l.grade})</option>`).join("")}</select></label>
+        <label class="field"><span>السعر</span><input class="input mono" id="p_price" type="number"></label>
+        <button class="btn btn-primary" onclick="setPrice()">حفظ</button></div>
+      <div class="card col"><h3>امتحان</h3>
+        <label class="field"><span>الحصة</span><select id="e_lesson">${(H.lessons || []).map((l) => `<option value="${l.id}">${esc(l.title)}</option>`).join("")}</select></label>
+        <label class="field"><span>درجة النجاح %</span><input class="input mono" id="e_pass" type="number" value="60"></label>
+        <label class="field"><span>الأسئلة (سطر للسؤال، اختيارات، الصح بنجمة، سطر فاضي بين الأسئلة)</span><textarea id="e_text" rows="6"></textarea></label>
+        <button class="btn btn-primary" onclick="setExam()">حفظ الامتحان</button></div>
+      <div class="card col"><h3>أكواد تفعيل</h3>
+        <label class="field"><span>الحصة</span><select id="c_lesson">${(H.lessons || []).map((l) => `<option value="${l.id}">${esc(l.title)}</option>`).join("")}</select></label>
+        <label class="field"><span>العدد</span><input class="input mono" id="c_count" type="number" value="10"></label>
+        <button class="btn btn-primary" onclick="genCodes()">توليد</button><div id="codesOut"></div></div>
+    </div>
+    <h2>الحصص</h2><div class="table-wrap"><table><thead><tr><th>الحصة</th><th>الصف</th><th>السعر</th><th></th></tr></thead><tbody>
+      ${(H.lessons || []).map((l) => `<tr><td>${esc(l.title)}</td><td>${l.grade}</td><td class="mono">${l.free ? "مجاني" : money(l.price)}</td>
+        <td><button class="btn btn-outline btn-sm" onclick="delLesson(${l.id})">حذف</button></td></tr>`).join("")}
+    </tbody></table></div>`;
+}
+function aiTab() {
+  return `<h1>المساعد</h1>
+    <div class="card col"><h3>مفتاح Claude</h3>
+      <div class="row" style="gap:8px"><input class="input mono" id="ai_key" type="password" placeholder="sk-ant-..."><button class="btn btn-primary" onclick="saveKey()">حفظ</button></div>
+      <p class="muted small">المفتاح بيتخزن على السيرفر بس ومش بيرجع للمتصفح.</p></div>
+    <div class="card col"><h3>المحادثة</h3>
+      <div id="chatLog" class="col" style="gap:8px"></div>
+      <textarea id="chatText" rows="3" placeholder="مثال: ضيف حصة للصف الثالث بعنوان كذا، أو اقبل الدفع لرقم 01012345678"></textarea>
+      <label class="row small" style="gap:6px"><input type="checkbox" id="chatAuto"> نفّذ الآمن على طول (الحذف والدفع لازم موافقة)</label>
+      <button class="btn btn-primary" onclick="sendChat()">إرسال</button></div>`;
+}
+function settingsTab() {
+  return `<h1>الإعدادات</h1><div class="card col">
+    <label class="field"><span>أرقام التحويل</span><input class="input" id="s_numbers" value="${esc(H.numbers || "")}"></label>
+    <button class="btn btn-primary" onclick="saveNumbers()">حفظ</button></div>`;
+}
+
+/* ---------- actions ---------- */
+async function reload() { H = await call("home"); render(); }
+window.decide = async (id, status) => { try { await call("decide", { id, status }); toast("تم"); await reload(); } catch (e) { toast(e.message); } };
+window.kick = async (id) => { try { await call("kick", { id }); toast("تم تسجيل الخروج"); await reload(); } catch (e) { toast(e.message); } };
+window.setPass = async (id) => { const p = prompt("كلمة مرور جديدة (8 حروف)"); if (!p) return; try { await call("setpass", { id, password: p }); toast("تم"); } catch (e) { toast(e.message); } };
+window.reopen = async (id, lesson) => { try { await call("reset", { id, lesson }); toast("تم فتح المحاولات"); } catch (e) { toast(e.message); } };
+window.addLesson = async () => {
+  try { await call("lesson", { grade: Number($("#l_grade").value), title: $("#l_title").value, video: $("#l_video").value, free: $("#l_free").checked }); toast("تمت الإضافة"); await reload(); }
+  catch (e) { toast(e.message); }
+};
+window.setPrice = async () => { try { await call("price", { lesson: Number($("#p_lesson").value), price: Number($("#p_price").value) }); toast("تم"); await reload(); } catch (e) { toast(e.message); } };
+window.setExam = async () => { try { await call("exam", { lesson: Number($("#e_lesson").value), pass: Number($("#e_pass").value), text: $("#e_text").value }); toast("تم حفظ الامتحان"); } catch (e) { toast(e.message); } };
+window.genCodes = async () => {
+  try { const r = await call("codes", { lesson: String($("#c_lesson").value), count: Number($("#c_count").value) });
+    $("#codesOut").innerHTML = `<div class="okbox mono" style="white-space:pre-wrap">${r.codes.map(esc).join("\n")}</div>`; }
+  catch (e) { toast(e.message); }
+};
+window.delLesson = async (id) => { if (!confirm("حذف الحصة؟")) return; try { await call("delete_lesson", { lesson: id }); toast("تم الحذف"); await reload(); } catch (e) { toast(e.message); } };
+window.saveNumbers = async () => { try { await call("numbers", { numbers: $("#s_numbers").value }); toast("تم"); await reload(); } catch (e) { toast(e.message); } };
+window.saveKey = async () => { try { await call("apikey", { key: $("#ai_key").value }); toast("تم حفظ المفتاح"); } catch (e) { toast(e.message); } };
+window.sendChat = async () => {
+  const text = $("#chatText").value.trim(); if (!text) return;
+  const log = $("#chatLog");
+  log.insertAdjacentHTML("beforeend", `<div class="item"><strong>أنت:</strong> ${esc(text)}</div>`);
+  $("#chatText").value = "";
+  try {
+    const r = await call("chat", { text, auto: $("#chatAuto").checked });
+    log.insertAdjacentHTML("beforeend", `<div class="item"><div><strong>المساعد:</strong> ${esc(r.reply || "")}</div></div>`);
+    (r.done || []).forEach((x) => log.insertAdjacentHTML("beforeend", `<div class="okbox small">✅ ${esc(x)}</div>`));
+    (r.links || []).forEach((l) => log.insertAdjacentHTML("beforeend", `<div class="card flat"><div>${esc(l.name)}</div><a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="${esc(l.url)}">ابعت على واتساب</a></div>`));
+    (r.actions || []).forEach((a) => log.insertAdjacentHTML("beforeend", `<div class="card flat col"><strong>${esc(a.name)}</strong><pre class="small" style="white-space:pre-wrap">${esc(JSON.stringify(a.args))}</pre>
+      <button class="btn btn-primary btn-sm" onclick="approve('${esc(a.id)}', this)">موافق، نفّذ</button></div>`));
+  } catch (e) { log.insertAdjacentHTML("beforeend", `<div class="err">${esc(e.message)}</div>`); }
+};
+window.approve = async (id, btn) => { try { await call("approve", { id }); btn.outerHTML = '<span class="badge ok">اتنفذ</span>'; } catch (e) { toast(e.message); } };
+window.redeem = async () => { try { await call("redeem", { code: $("#codeVal").value }); toast("تم التفعيل"); await reload(); } catch (e) { toast(e.message); } };
+window.orderBooklet = async (id) => { const a = prompt("العنوان بالتفصيل"); if (!a) return; try { await call("buy", { booklet: id, address: a }); toast("تم الطلب"); await reload(); } catch (e) { toast(e.message); } };
+window.getPdf = async (lesson) => { try { const r = await call("getpdf", { lesson }); const a = document.createElement("a"); a.href = r.data; a.download = "lesson.pdf"; a.click(); } catch (e) { toast(e.message); } };
+window.takeExam = async (lesson) => {
+  const l = (H.lessons || []).find((x) => x.id === lesson); if (!l || !l.exam) return;
+  const box = document.createElement("div"); box.className = "modal"; box.id = "modal";
+  box.innerHTML = `<div class="card col"><h3>${esc(l.title)}</h3><div id="exq" class="col">${l.exam.q.map((q, i) => `<div class="col" style="gap:6px"><strong>${esc(q.t)}</strong>
+    ${q.o.map((o, j) => `<label class="row small" style="gap:6px"><input type="radio" name="q${i}" value="${j}"> ${esc(o)}</label>`).join("")}</div>`).join("")}</div>
+    <button class="btn btn-primary" onclick="submitExam(${lesson})">تسليم</button><button class="btn btn-ghost btn-sm" onclick="closeModal()">إلغاء</button></div>`;
+  document.body.appendChild(box);
+};
+window.closeModal = () => { const m = $("#modal"); if (m) m.innerHTML = ""; };
+window.submitExam = async (lesson) => {
+  const l = (H.lessons || []).find((x) => x.id === lesson);
+  const d = { lesson };
+  l.exam.q.forEach((q, i) => { const el = $(`input[name="q${i}"]:checked`); if (el) d["q" + i] = el.value; });
+  try { const r = await call("submit", d); closeModal(); toast("درجتك " + r.pct + "%"); await reload(); } catch (e) { toast(e.message); }
+};
+window.doHomework = async (lesson) => {
+  const a = prompt("اكتب إجابتك"); if (!a) return;
+  try { await call("answer", { lesson, answer: a }); toast("تم التسليم"); await reload(); } catch (e) { toast(e.message); }
+};
+window.payForm = async (lesson, price) => {
+  const box = document.createElement("div"); box.className = "modal"; box.id = "modal";
+  box.innerHTML = `<div class="card col"><h3>ادفع ${money(price)}</h3><p class="muted small">حوّل على: ${esc(H.numbers || "—")}</p>
+    <label class="field"><span>الوسيلة</span><select id="pay_method"><option>InstaPay</option><option>Vodafone Cash</option></select></label>
+    <label class="field"><span>رقم أو حساب المحوّل منه</span><input class="input mono" id="pay_sender"></label>
+    <label class="field"><span>صورة الإيصال</span><input class="input" type="file" id="pay_img" accept="image/png,image/jpeg"></label>
+    <button class="btn btn-primary" onclick="submitPay(${lesson}, 'lesson')">إرسال</button><button class="btn btn-ghost btn-sm" onclick="closeModal()">إلغاء</button></div>`;
+  document.body.appendChild(box);
+};
+window.payPlan = async (plan, price) => { await window.payForm(-plan, price); };
+window.submitPay = async (id, kind) => {
+  const f = $("#pay_img").files[0]; if (!f) return toast("ارفع صورة الإيصال");
+  if (f.size > 2_000_000) return toast("الصورة أكبر من 2 ميجا");
+  const img = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(f); });
+  const payload = { method: $("#pay_method").value, sender: $("#pay_sender").value, img };
+  if (kind === "lesson") payload.lesson = id; else payload.plan = -id;
+  try { await call("pay", payload); closeModal(); toast("تم إرسال الطلب"); await reload(); } catch (e) { toast(e.message); }
+};
+
+
+window.buyKind = () => {
+  const v = document.querySelector('input[name="buykind"]:checked');
+  const box = document.getElementById("buywhat");
+  if (!v || !box) return;
+  if (v.value === "lesson") { box.textContent = "الحصة الحالية"; return; }
+  const p = (H.plans || []).find((x) => "plan:" + x.id === v.value);
+  box.textContent = p ? `${p.title} — ${p.count || 0} حصة` : "";
+};
+window.submitBuy = async (id) => {
+  const f = $("#pay_img").files[0]; if (!f) return toast("ارفع صورة الإيصال");
+  if (f.size > 2_000_000) return toast("الصورة أكبر من 2 ميجا");
+  const v = document.querySelector('input[name="buykind"]:checked').value;
+  const m = document.querySelector('input[name="pay_method"]:checked');
+  const img = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(f); });
+  const payload = { method: m ? m.value : "InstaPay", sender: $("#pay_sender").value, img };
+  if (v === "lesson") payload.lesson = id; else payload.plan = Number(v.split(":")[1]);
+  try { await call("pay", payload); toast("تم إرسال الطلب — مستني مراجعة المدرس"); await reload(); } catch (e) { $("#paymsg").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+};
+window.doRedeem = async (id) => {
+  try { await call("redeem", { code: $("#code_in").value }); toast("الكود اتفعّل"); await reload(); } catch (e) { toast(e.message); }
+};
+
+
+window.setDiscount = async (id) => {
+  const v = prompt("نسبة الخصم للطالب (0 إلى 90)");
+  if (v === null) return;
+  try { await call("discount", { id, pct: Number(v) }); toast("تم حفظ الخصم"); await reload(); } catch (e) { toast(e.message); }
+};
+window.grantItem = async (id) => {
+  const items = H.items || [];
+  if (!items.length) return toast("مفيش حصص");
+  const list = items.map((x, i) => `${i + 1}) ${x.t}`).join("\n");
+  const pick = prompt("اكتب رقم الحصة اللي عايز تمنحها للطالب:\n" + list);
+  if (pick === null) return;
+  const it = items[Number(pick) - 1];
+  if (!it) return toast("اختيار غير صحيح");
+  if (!confirm("منح وصول مجاني لـ " + it.t + "؟")) return;
+  try { await call("grant", { id, item: it.v }); toast("تم المنح"); await reload(); } catch (e) { toast(e.message); }
+};
+
+/* ---------- boot ---------- */
+async function loadHome() { H = await call("home"); }
+window.addEventListener("hashchange", render);
+(async () => {
+  try { H = await call("home"); } catch { H = null; }
+  render();
+})();
+
+/* ---------- results ---------- */
+async function loadResults() {
+  try {
+    const r = await call("results");
+    const box = document.getElementById("resultsBox");
+    if (!box) return;
+    box.innerHTML = `<h1>النتائج والدرجات</h1>
+      <div class="grid g3"><div class="stat"><div class="k">${r.average}%</div><div class="l">المعدل التراكمي</div></div>
+        <div class="stat"><div class="k">${r.rank || "—"}</div><div class="l">ترتيبك</div></div>
+        <div class="stat"><div class="k">${Math.round(r.points || 0)}</div><div class="l">النقاط</div></div></div>
+      <div class="table-wrap"><table><thead><tr><th>الاختبار</th><th>التاريخ</th><th>الدرجة</th><th>الحالة</th></tr></thead><tbody>
+      ${(r.attempts || []).map((a) => `<tr><td>${esc(a.title)}</td><td class="small">${dOnly(a.created_at * 1000)}</td>
+        <td class="mono">${a.pct}%</td>
+        <td>${a.pending ? '<span class="badge warn">بانتظار تصحيح المقالي</span>' : a.pct >= 60 ? '<span class="badge ok">ناجح</span>' : '<span class="badge err">لم تنجح</span>'}</td></tr>`).join("") || '<tr><td colspan="4" class="center muted">لا توجد نتائج بعد</td></tr>'}
+      </tbody></table></div>`;
+  } catch (e) { const b = document.getElementById("resultsBox"); if (b) b.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
+
+/* ---------- admin: stats, exams, grading, codes, parents, notes, board, assistants ---------- */
+function statsTab() {
+  const st = H.stats || { by_grade: {} };
+  return `<h1>الإحصائيات</h1>
+    <div class="grid g4">
+      <div class="stat"><div class="k">${st.students || 0}</div><div class="l">الطلاب</div></div>
+      <div class="stat"><div class="k">${money(st.revenue || 0)}</div><div class="l">إجمالي المحصّل</div></div>
+      <div class="stat"><div class="k">${st.pending || 0}</div><div class="l">طلبات دفع معلقة</div></div>
+      <div class="stat"><div class="k">${st.ungraded || 0}</div><div class="l">مقالي للتصحيح</div></div>
+    </div>
+    <div class="card col" style="margin-top:16px"><h3>توزيع الطلاب على الصفوف</h3>
+      ${[3, 2, 1].map((g) => { const n = (st.by_grade || {})[g] || 0; const pct = st.students ? Math.round((n / st.students) * 100) : 0;
+        return `<div><div class="row between small"><span>الصف ${g}</span><span>${n} (${pct}%)</span></div><div class="progress"><i style="width:${pct}%"></i></div></div>`; }).join("")}</div>`;
+}
+function examsTab() {
+  return `<h1>الامتحانات والواجبات</h1>
+    <div class="grid g2">
+      <div class="card col"><h3>امتحان أو واجب</h3>
+        <label class="field"><span>الحصة</span><select id="e_lesson">${(H.lessons || []).map((l) => `<option value="${l.id}">${esc(l.title)}</option>`).join("")}</select></label>
+        <label class="field"><span>درجة النجاح %</span><input class="input mono" id="e_pass" type="number" value="60"></label>
+        <label class="field"><span>الأسئلة</span><textarea id="e_text" rows="10" placeholder="سؤال اختيار:\nاختيار\n*الإجابة الصح\n\nسؤال مقالي (سطر واحد بس):\nفسّر العلاقة بين القوة الدافعة وفرق الجهد"></textarea></label>
+        <p class="hint">سطر واحد = سؤال مقالي (4 درجات، تصحيح يدوي). سطر + اختيارات = اختياري (درجة لكل سؤال).</p>
+        <button class="btn btn-primary" onclick="setExam()">حفظ الامتحان</button></div>
+      <div class="card col"><h3>الحصص والأسعار</h3>
+        <div class="list">${(H.lessons || []).map((l) => `<div class="item"><div class="grow"><div class="t">${esc(l.title)}</div><div class="muted small">صف ${l.grade} • ${l.free ? "مجاني" : money(l.price)}</div></div>
+          <button class="btn btn-outline btn-sm" onclick="setPriceFor(${l.id})">سعر</button></div>`).join("")}</div></div>
+    </div>`;
+}
+function gradingTab() {
+  const list = H.essays || [];
+  return `<h1>التصحيح اليدوي</h1>
+    <p class="muted small">${list.length} إجابة بانتظار التصحيح</p>
+    <div class="col">${list.map((e) => `<div class="card col" style="gap:8px">
+      <div class="row between"><strong>${esc(e.student)}</strong><span class="muted small">${esc(e.lesson)}</span></div>
+      <div class="small" style="white-space:pre-wrap">${esc(essayQuestion(e))}</div>
+      <div class="okbox small" style="white-space:pre-wrap">${esc(e.text || "(فاضي)")}</div>
+      <div class="row" style="gap:8px"><input class="input mono" id="m_${e.id}" type="number" placeholder="الدرجة من 100" style="max-width:160px">
+        <input class="input" id="n_${e.id}" placeholder="ملاحظة للطالب" style="max-width:260px">
+        <button class="btn btn-primary btn-sm" onclick="markEssay(${e.id})">اعتماد الدرجة</button></div></div>`).join("") || '<div class="empty">لا توجد إجابات بانتظار التصحيح</div>'}</div>`;
+}
+function essayQuestion(e) {
+  try { const q = JSON.parse(e.examq || "[]")[e.qindex]; return q ? q.t : ""; } catch { return ""; }
+}
+function codesTab() {
+  const codes = H.codes || [];
+  return `<h1>أكواد التفعيل</h1>
+    <div class="card col"><h3>توليد أكواد</h3>
+      <div class="grid g2">
+        <label class="field"><span>المحتوى</span><select id="c_lesson">${(H.lessons || []).map((l) => `<option value="${l.id}">${esc(l.title)}</option>`).join("")}</select></label>
+        <label class="field"><span>العدد (حتى 200)</span><input class="input mono" id="c_count" type="number" value="10"></label>
+      </div>
+      <button class="btn btn-primary" onclick="genCodes()">توليد</button><div id="codesOut"></div></div>
+    <h2>الأكواد (${codes.length})</h2>
+    <div class="table-wrap"><table><thead><tr><th>الكود</th><th>المحتوى المرتبط</th><th>الحالة</th><th>استُخدم بواسطة</th></tr></thead><tbody>
+      ${codes.map((c) => `<tr><td class="mono small">${esc(c.code)}</td><td>${esc(c.title || "—")}</td>
+        <td>${c.used_by_name || c.used_name ? '<span class="badge warn">مُستخدم</span>' : '<span class="badge ok">متاح</span>'}</td>
+        <td class="small">${c.used_name ? esc(c.used_name) + ' <span class="mono muted">' + esc(c.used_phone || "") + '</span>' : "—"}</td></tr>`).join("") || '<tr><td colspan="4" class="center muted">مفيش أكواد لسه</td></tr>'}
+    </tbody></table></div>`;
+}
+function studentsTab() {
+  return `<h1>الطلاب</h1><div class="table-wrap"><table><thead><tr><th>الطالب</th><th>الصف</th><th>الموبايل</th><th>ولي الأمر</th><th>إجراءات</th></tr></thead><tbody>
+    ${(H.students || []).map((s) => `<tr><td>${esc(s.name)}${s.online ? ' <span class="badge ok">متصل</span>' : ""}</td><td>${s.grade}</td>
+      <td class="mono small">${esc(s.phone)}</td><td class="mono small">${esc(s.parent || "")}</td>
+      <td><div class="row" style="gap:6px;flex-wrap:wrap">
+        <a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="https://wa.me/2${esc(s.parent)}?text=${encodeURIComponent(s.report || "")}">تقرير واتساب</a>
+        ${s.online ? `<button class="btn btn-outline btn-sm" onclick="kick(${s.id})">خروج إجباري</button>` : ""}
+        <button class="btn btn-outline btn-sm" onclick="setPass(${s.id})">باسورد جديد</button>
         ${(s.stuck || []).map((x) => `<button class="btn btn-outline btn-sm" onclick="reopen(${s.id},${x.id})">فتح ${esc(x.title)}</button>`).join("")}
       </div></td></tr>`).join("") || '<tr><td colspan="5" class="center muted">لا يوجد طلاب</td></tr>'}
   </tbody></table></div>`;
