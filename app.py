@@ -285,6 +285,8 @@ def api(c, path, d, u, ip=''):
                     out['orders'] = []
         else:
             out['phone'] = u['phone']
+            out['grade'] = u['grade']
+            out['gov'] = u['gov']
             out['lessons'] = lessons_for(c, u)
             b = board(c, u['grade'])
             out['top'] = [{'name': r['name'], 'points': r['points']} for r in b[:10]]

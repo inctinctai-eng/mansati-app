@@ -98,7 +98,7 @@ window.logout = async () => { try { await call("logout"); } catch {} H = null; l
 /* ---------- student ---------- */
 function player(l) {
   const src = (l.video || "").replace("watch?v=", "embed/");
-  return `<div class="player"><iframe src="${esc(src)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" sandbox="allow-scripts allow-same-origin allow-presentation"></iframe>
+  return `<div class="player"><iframe src="${esc(src)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"></iframe>
     <div class="watermark">${esc(H.name)} • ${esc(H.phone || "")}</div></div>`;
 }
 function lessonCard(l) {
