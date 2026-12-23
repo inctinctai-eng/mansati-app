@@ -45,7 +45,7 @@ function render() {
   if (H.role === "student") return paint(studentView(hash));
   return paint(adminView(hash));
 }
-function paint(html) { $("#app").innerHTML = html; }
+function paint(html) { $("#app").innerHTML = html; window.scrollTo(0, 0); }
 
 /* ---------- public ---------- */
 function publicView() {
