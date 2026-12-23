@@ -184,3 +184,10 @@ html.dark .chip.active{color:#003733}
 .bell{position:relative;text-decoration:none;font-size:18px;padding:4px 6px}
 .bell .badge{position:absolute;top:-4px;inset-inline-end:-6px;font-size:10px;padding:1px 5px}
 html.dark .bubble.me{color:#04211F}
+
+/* الوضع الليلي: الهيرو والمكونات الفاتحة */
+html.dark .hero-land{background:linear-gradient(135deg,#0F3B38,#0A2422);color:#E0E3E1}
+html.dark .hero-land .muted{color:#BDC9C6}
+html.dark .ph-avatar{background:#E6F4F1;color:#0F766E}
+html.dark .btn-primary{background:#80D5CB;color:#04211F}
+html.dark .badge.ok{background:#14532D;color:#86EFAC}
