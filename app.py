@@ -507,7 +507,7 @@ def api(c, path, d, u, ip=''):
         need(not c.execute('select 1 from codes where lesson=? and used_by is not null union select 1 from pays where lesson=? and status!=?', (i, i, 'rejected')).fetchone(), 'فيه طلاب دافعين أو مستنيين على الحصة دي')
         need(not c.execute("select 1 from pays p join plan_lessons x on x.plan=-p.lesson where x.lesson=? and p.status!='rejected'", (i,)).fetchone(), 'الحصة ضمن اشتراك فيه طلاب')
         c.execute('delete from plan_lessons where lesson=?', (i,))
-        for t in ('hw', 'answers', 'exams', 'attempts', 'prices', 'codes', 'pays'):
+        for t in ('hw', 'answers', 'exams', 'attempts', 'essays', 'prices', 'codes', 'pays'):
             c.execute('delete from %s where lesson=?' % t, (i,))
         row = c.execute('select path from pdfs where lesson=?', (i,)).fetchone()
         if row: _remove_file(row['path'])
