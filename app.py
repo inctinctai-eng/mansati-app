@@ -38,6 +38,7 @@ create table if not exists plans(id integer primary key,grade int,title text,pri
 create table if not exists plan_lessons(plan int,lesson int,primary key(plan,lesson));
 create table if not exists courses(id integer primary key,grade int,title text,kind text default 'course',price int default 0,days int default 30,free int default 0,legacy_plan int,legacy_lesson int,created_at int);
 create table if not exists course_lessons(course int,lesson int,primary key(course,lesson));
+create table if not exists contacts(id integer primary key,grp text,title text,dsc text,icon text,url text,sort int default 0,hidden int default 0);
 create table if not exists perms(user int primary key,p text);
 create table if not exists exams(lesson int primary key,pass int,q text,src text,minutes int default 0,title text);
 create table if not exists attempts(id integer primary key,user int,lesson int,pct int,created_at int,pending int default 0,mcq int default 0,essay_total int default 0,total_marks int default 0);
@@ -51,6 +52,26 @@ create table if not exists audit(id integer primary key,actor int,actor_role tex
 create index if not exists pays_status on pays(status);
 create index if not exists attempts_user on attempts(user,lesson);
 '''
+
+CONTACT_SEED = [
+    ('فيسبوك', 'الصفحة الرسمية', 'كل الأخبار والإعلانات على فيسبوك', '📘', 10),
+    ('فيسبوك', 'جروب الطلاب', 'أسئلة ومناقشات مع زمايلك', '👥', 20),
+    ('فيسبوك', 'جروب الاستراحة', 'كلام وترفيه بعيد عن الدراسة', '☕', 30),
+    ('فيديو وسوشيال', 'يوتيوب', 'مراجعات وفيديوهات قصيرة', '🎬', 10),
+    ('فيديو وسوشيال', 'تيك توك', 'نصايح سريعة وحل مسائل', '🎵', 20),
+    ('فيديو وسوشيال', 'إنستجرام', 'صور وستوريز عن الحصص', '📸', 30),
+    ('الدعم والتواصل', 'قناة واتساب', 'إشعارات الحصص والامتحانات', '💬', 10),
+    ('الدعم والتواصل', 'دعم فني — تليجرام', 'أي مشكلة في المنصة أو الدفع', '🛠', 20),
+    ('الدعم والتواصل', 'دعم نفسي — تليجرام', 'لو حاسس بضغط أو قلق من الامتحانات', '🧠', 30),
+    ('الدعم والتواصل', 'استفسارات عامة', 'أي سؤال تاني يخص المنصة', '✉️', 40),
+]
+
+def seed_contacts(c):
+    if c.execute('select 1 from contacts limit 1').fetchone():
+        return
+    for grp, title, dsc, icon, sort in CONTACT_SEED:
+        c.execute('insert into contacts(grp,title,dsc,icon,url,sort,hidden) values(?,?,?,?,?,?,0)',
+                  (grp, title, dsc, icon, '', sort))
 
 def sync_courses(c):
     """يجمع الحصص والاشتراكات القديمة في جدول كورسات واحد (آمن ومتكرر)."""
@@ -119,6 +140,7 @@ def init():
         if 'course' not in kcols:
             c.execute('alter table codes add column course integer')
         sync_courses(c)
+        seed_contacts(c)
         if not c.execute('select 1 from secret where k=?', ('nid_key',)).fetchone():
             c.execute('insert into secret(k,v) values(?,?)', ('nid_key', secrets.token_hex(32)))
         if not c.execute("select 1 from users where role='teacher'").fetchone():
@@ -175,7 +197,7 @@ PERM_ACTIONS = {
     'lesson': 'content', 'delete_lesson': 'content', 'price': 'content', 'exam': 'content', 'homework': 'content', 'days': 'content', 'settings': 'content',
     'mark': 'content', 'pdf': 'content', 'booklet': 'content', 'order': 'content', 'codes': 'content', 'plan': 'content',
     'plan_add': 'content', 'assistant': 'students', 'remove_assistant': 'students', 'numbers': 'content',
-    'logo': 'content', 'course_save': 'content', 'hero_photo': 'content',
+    'logo': 'content', 'course_save': 'content', 'hero_photo': 'content', 'contact_save': 'content', 'contact_del': 'content',
 }
 TEACHER_ONLY = {'apikey', 'chat', 'approve'}
 
@@ -374,7 +396,8 @@ def api(c, path, d, u, ip=''):
                 'tagline': st.get('hero_tagline') or 'رحلتك بتبدأ هنا — خُد أول خطوة وأنت واثق',
                 'sub': st.get('hero_sub') or 'حصص مسجلة، ملازم، امتحانات بعد كل حصة، ومتابعة ولي الأمر.',
                 'about': st.get('about_text') or '', 'why': why if isinstance(why, list) else [],
-                'video': st.get('video_url') or '', 'video_on': st.get('video_on') == '1'}
+                'video': st.get('video_url') or '', 'video_on': st.get('video_on') == '1',
+                'contacts': [dict(r) for r in c.execute("select id,grp,title,dsc,icon,url from contacts where hidden=0 and coalesce(url,'')<>'' order by grp,sort,id")]}
 
     need(u, 'سجّل الدخول', 401)
 
@@ -412,6 +435,7 @@ def api(c, path, d, u, ip=''):
             out['lessons'] = [dict(r) for r in c.execute('select l.id,l.grade,l.title,l.free,l.days,coalesce(p.price,0) price from lessons l left join prices p on p.lesson=l.id order by l.grade,l.id')]
             out['plans'] = [dict(r) for r in c.execute('select * from plans')]
             out['courses'] = [dict(r) for r in c.execute("select cr.*,(select count(*) from course_lessons where course=cr.id) count from courses cr order by cr.grade desc, cr.kind, cr.id")]
+            out['contacts'] = [dict(r) for r in c.execute('select * from contacts order by grp,sort,id')]
             for x in out['courses']:
                 x['lessons'] = [r[0] for r in c.execute('select lesson from course_lessons where course=?', (x['id'],))]
             out['pays'] = [dict(r) for r in c.execute("select p.id,p.price,p.method,p.sender,p.img_path,u.name,u.phone,coalesce(l.title,cr.title,n.title) title from pays p join users u on u.id=p.user left join lessons l on l.id=p.lesson left join courses cr on (p.course is not null and cr.id=p.course) or (p.course is null and cr.legacy_plan=-p.lesson) left join plans n on n.id=-p.lesson where p.status='pending' order by p.id")]
@@ -500,6 +524,7 @@ def api(c, path, d, u, ip=''):
             out['top'] = [{'name': r['name'], 'points': r['points'], 'gov': r['gov']} for r in b[:10]]
             out['rank'] = next((n for n, r in enumerate(b, 1) if r['id'] == u['id']), None)
             out['booklets'] = [dict(r) for r in c.execute('select * from booklets where grade=?', (u['grade'],))]
+            out['contacts'] = [dict(r) for r in c.execute("select id,grp,title,dsc,icon,url from contacts where hidden=0 and coalesce(url,'')<>'' order by grp,sort,id")]
             out['my_pays'] = [dict(r) for r in c.execute("""
                 select p.id,p.price,p.method,p.status,p.created_at,
                        coalesce(l.title,cr.title,n.title) title,
@@ -776,6 +801,36 @@ def api(c, path, d, u, ip=''):
         need(s('status') in ('shipped', 'delivered'), 'حالة غير صحيحة')
         cur = c.execute('update orders set status=? where id=?', (s('status'), num('id')))
         need(cur.rowcount, 'الطلب غير موجود')
+        return {}
+
+    if path == 'contact_save':
+        need(s('title'), 'اكتب اسم الكارت')
+        grp = s('grp')[:40] or 'الدعم والتواصل'
+        url = s('url')[:300]
+        need(not url or url.startswith('https://') or url.startswith('http://'), 'اللينك لازم يبدأ بـ https://')
+        cid = 0
+        try:
+            cid = int(str(d.get('id') or 0))
+        except Exception:
+            cid = 0
+        if cid:
+            need(c.execute('select 1 from contacts where id=?', (cid,)).fetchone(), 'الكارت غير موجود')
+            c.execute('update contacts set grp=?,title=?,dsc=?,icon=?,url=?,sort=?,hidden=? where id=?',
+                      (grp, s('title')[:60], s('dsc')[:160], s('icon')[:8], url, int(str(d.get('sort') or 0) or 0) if str(d.get('sort') or '0').lstrip('-').isdigit() else 0,
+                       1 if d.get('hidden') else 0, cid))
+        else:
+            cur = c.execute('insert into contacts(grp,title,dsc,icon,url,sort,hidden) values(?,?,?,?,?,?,?)',
+                            (grp, s('title')[:60], s('dsc')[:160], s('icon')[:8], url,
+                             int(str(d.get('sort') or 0) or 0) if str(d.get('sort') or '0').lstrip('-').isdigit() else 0,
+                             1 if d.get('hidden') else 0))
+            cid = cur.lastrowid
+        audit(c, u, 'contact.save', cid, s('title')[:40])
+        return {'id': cid}
+
+    if path == 'contact_del':
+        cur = c.execute('delete from contacts where id=?', (num('id'),))
+        need(cur.rowcount, 'الكارت غير موجود')
+        audit(c, u, 'contact.del', num('id'))
         return {}
 
     if path == 'course_save':

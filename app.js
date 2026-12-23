@@ -49,13 +49,13 @@ function topbar(right = "") {
   return `<header class="top"><div class="container">${brand()}<div class="spacer"></div>
     <button class="btn btn-ghost btn-sm" onclick="theme()">☾</button>${right}</div></header>`;
 }
-const STUDENT_NAV = [["#/", "الرئيسية", "⌂"], ["#/lessons", "حصصي", "▤"], ["#/results", "نتائجي", "◈"], ["#/board", "الأوائل", "★"], ["#/booklets", "المذكرات", "▣"], ["#/account", "حسابي", "☺"]];
+const STUDENT_NAV = [["#/", "الرئيسية", "⌂"], ["#/lessons", "حصصي", "▤"], ["#/results", "نتائجي", "◈"], ["#/board", "الأوائل", "★"], ["#/booklets", "المذكرات", "▣"], ["#/contact", "تواصل", "☎"], ["#/account", "حسابي", "☺"]];
 function studentShell(inner, active) {
   return `${topbar(`<a class="row" href="#/account" style="gap:8px"><span class="avatar">${esc((H?.name || "؟")[0])}</span><span class="small" style="font-weight:700">${esc(H?.name || "")}</span></a>`)}
   <main><div class="container">${inner}</div></main>
-  <div class="bottom-nav">${STUDENT_NAV.map(([h, l, i]) => `<a href="${h}" class="${active === h ? "active" : ""}"><span class="ico">${i}</span>${l}</a>`).join("")}</div>`;
+  <div class="bottom-nav">${STUDENT_NAV.map(([h, l, i]) => `<a href="${h}" class="${active === h ? "active" : ""}"><span class="ico">${i}</span>${l}</a>`).join("")}</div>${supportBtn()}`;
 }
-const ADMIN_TABS = [["stats", "الإحصائيات"], ["content", "الكورسات والحصص"], ["exams", "الامتحانات والواجبات"], ["grading", "التصحيح اليدوي"], ["payments", "طلبات الدفع"], ["codes", "أكواد التفعيل"], ["students", "الطلاب"], ["parents", "متابعة ولي الأمر"], ["notes", "المذكرات والطلبات"], ["board", "لوحة الشرف"], ["assistants", "المساعدين"], ["ai", "المساعد الذكي"], ["settings", "الإعدادات"]];
+const ADMIN_TABS = [["stats", "الإحصائيات"], ["content", "الكورسات والحصص"], ["exams", "الامتحانات والواجبات"], ["grading", "التصحيح اليدوي"], ["payments", "طلبات الدفع"], ["codes", "أكواد التفعيل"], ["students", "الطلاب"], ["parents", "متابعة ولي الأمر"], ["notes", "المذكرات والطلبات"], ["board", "لوحة الشرف"], ["assistants", "المساعدين"], ["contacts", "تواصل معي"], ["ai", "المساعد الذكي"], ["settings", "الإعدادات"]];
 function adminShell(inner, active) {
   return `${topbar(`<span class="badge">لوحة المدرس</span><button class="btn btn-outline btn-sm" onclick="logout()">خروج</button>`)}
   <main><div class="container"><div class="side">
@@ -78,6 +78,21 @@ function videoEmbed(u) {
   return `<video class="player-video" src="${esc(url)}" controls playsinline></video>`;
 }
 window.closeIntro = () => { const m = document.getElementById("intro"); if (m) m.remove(); };
+function contactGroups(list) {
+  const groups = {};
+  (list || []).forEach((c) => { (groups[c.grp] = groups[c.grp] || []).push(c); });
+  return Object.keys(groups).map((g) => `<section class="card col"><h2>${esc(g)}</h2>
+    <div class="grid g2">${groups[g].map((c) => `<a class="contact-card" href="${esc(c.url)}" target="_blank" rel="noopener">
+      <span class="c-icon">${esc(c.icon || "🔗")}</span>
+      <span class="c-body"><strong>${esc(c.title)}</strong><span class="muted small">${esc(c.dsc || "")}</span></span>
+    </a>`).join("")}</div></section>`).join("");
+}
+function supportBtn() {
+  const list = (H && H.contacts) || (PUB && PUB.contacts) || [];
+  const first = list.find((c) => /دعم/.test(c.title)) || list[0];
+  if (!first) return "";
+  return `<a class="support-fab" href="${esc(first.url)}" target="_blank" rel="noopener" title="دعم فني">💬<span>دعم</span></a>`;
+}
 function publicView() {
   const P = PUB || {};
   const name = P.name || S.name, teacher = P.teacher || "المدرس";
@@ -103,6 +118,7 @@ function publicView() {
       <div class="row between"><h3>فيديو تعريفي</h3><button class="btn btn-ghost btn-sm" onclick="closeIntro()">✕</button></div>
       ${videoEmbed(P.video)}
     </div></div>` : ""}
+    ${(P.contacts || []).length ? `<h2 style="margin-top:6px">تواصل معي</h2>${contactGroups(P.contacts)}` : ""}
     ${(P.video && P.video_on)
       ? `<section class="card col"><h2>فيديو تعريفي</h2>${videoEmbed(P.video)}</section>`
       : `<section class="card col"><h2>فيديو تعريفي</h2><div class="video-ph"><span class="play-ico">▶</span><span class="muted small">الفيديو التعريفي</span></div></section>`}
@@ -115,7 +131,7 @@ function publicView() {
       <button class="btn btn-ghost btn-sm" onclick="showSignup()">حساب طالب جديد</button>
     </div>
     <div id="signup"></div>
-  </div></main>`;
+  </div></main>${supportBtn()}`;
 }
 window.showSignup = () => {
   $("#signup").innerHTML = `<div class="card col"><h2>إنشاء حساب طالب</h2>
@@ -232,6 +248,11 @@ function studentView(hash) {
       </div>
       ${cta}
     </div>`, "#/lessons");
+  }
+  if (hash.startsWith("#/contact")) {
+    const list = H.contacts || [];
+    return studentShell(`<div class="col" style="gap:14px"><h1>تواصل معي</h1>
+      ${list.length ? contactGroups(list) : '<div class="empty">المدرس لسه مضافش لينكات التواصل</div>'}</div>`, "#/contact");
   }
   if (hash.startsWith("#/buy/")) {
     const id = Number(hash.split("/")[2]);
@@ -399,7 +420,7 @@ function studentView(hash) {
 function adminView(hash) {
   const tab = (hash.split("/")[2] || "stats");
   const T = { stats: statsTab, content: contentTab, exams: examsTab, grading: gradingTab, payments: paymentsTab,
-    codes: codesTab, students: studentsTab, parents: parentsTab, notes: notesTab, board: boardTab,
+    codes: codesTab, students: studentsTab, parents: parentsTab, notes: notesTab, board: boardTab, contacts: contactsTab,
     assistants: assistantsTab, ai: aiTab, settings: settingsTab };
   const body = (T[tab] || statsTab)();
   return adminShell(body, tab);
@@ -558,6 +579,48 @@ function contentTab() {
       <div id="crmsg"></div>
     </div>`;
 }
+window.EDIT_CONTACT = null;
+function contactsTab() {
+  const all = H.contacts || [];
+  const ed = window.EDIT_CONTACT || {};
+  const groups = [...new Set(all.map((c) => c.grp).concat(["فيسبوك", "فيديو وسوشيال", "الدعم والتواصل"]))];
+  return `<h1>تواصل معي</h1>
+    <p class="muted small">الكروت دي بتظهر في صفحة «تواصل معي» للطلاب وفي الرئيسية. أي كارت من غير لينك أو مخفي مش بيظهر للطلاب.</p>
+    <div class="table-wrap"><table><thead><tr><th>المجموعة</th><th>الكارت</th><th>الوصف</th><th>اللينك</th><th>الترتيب</th><th>الحالة</th><th></th></tr></thead><tbody>
+      ${all.map((c) => `<tr><td class="small">${esc(c.grp)}</td><td>${esc(c.icon || "")} ${esc(c.title)}</td>
+        <td class="small muted">${esc(c.dsc || "")}</td>
+        <td class="small mono" style="max-width:220px;overflow:hidden;text-overflow:ellipsis">${c.url ? esc(c.url) : '<span class="badge warn">مفيش لينك</span>'}</td>
+        <td class="mono">${c.sort || 0}</td><td>${c.hidden ? "مخفي" : "ظاهر"}</td>
+        <td><div class="row" style="gap:6px"><button class="btn btn-outline btn-sm" onclick="editContact(${c.id})">تعديل</button>
+          <button class="btn btn-danger btn-sm" onclick="delContact(${c.id})">حذف</button></div></td></tr>`).join("") || '<tr><td colspan="7" class="center muted">مفيش كروت</td></tr>'}
+    </tbody></table></div>
+    <h2>${ed.id ? "تعديل كارت" : "إضافة كارت"}</h2>
+    <div class="card col" style="max-width:620px;gap:10px">
+      <label class="field"><span>المجموعة</span><select id="ct_grp">${groups.map((g) => `<option value="${esc(g)}" ${ed.grp === g ? "selected" : ""}>${esc(g)}</option>`).join("")}</select></label>
+      <label class="field"><span>اسم الكارت</span><input class="input" id="ct_title" value="${esc(ed.title || "")}"></label>
+      <label class="field"><span>سطر الوصف</span><input class="input" id="ct_dsc" value="${esc(ed.dsc || "")}"></label>
+      <label class="field"><span>أيقونة (إيموجي)</span><input class="input" id="ct_icon" value="${esc(ed.icon || "🔗")}"></label>
+      <label class="field"><span>اللينك (https://...)</span><input class="input mono" id="ct_url" value="${esc(ed.url || "")}"></label>
+      <div class="grid g2"><label class="field"><span>الترتيب</span><input class="input mono" id="ct_sort" type="number" value="${ed.sort || 0}"></label>
+      <label class="row small" style="gap:6px;align-self:end"><input type="checkbox" id="ct_hidden" ${ed.hidden ? "checked" : ""}> مخفي</label></div>
+      <div class="row" style="gap:8px"><button class="btn btn-primary" onclick="saveContact()">${ed.id ? "حفظ التعديل" : "إضافة"}</button>
+        ${ed.id ? '<button class="btn btn-outline" onclick="cancelContact()">إلغاء</button>' : ""}</div>
+      <div id="ctmsg"></div>
+    </div>`;
+}
+window.editContact = (id) => { const c = (H.contacts || []).find((x) => x.id === id); if (c) { window.EDIT_CONTACT = c; render(); } };
+window.cancelContact = () => { window.EDIT_CONTACT = null; render(); };
+window.saveContact = async () => {
+  const ed = window.EDIT_CONTACT || {};
+  const body = { grp: $("#ct_grp").value, title: $("#ct_title").value, dsc: $("#ct_dsc").value,
+    icon: $("#ct_icon").value, url: $("#ct_url").value, sort: Number($("#ct_sort").value || 0), hidden: $("#ct_hidden").checked };
+  if (ed.id) body.id = ed.id;
+  try { await call("contact_save", body); window.EDIT_CONTACT = null; toast("تم الحفظ"); await reload(); }
+  catch (e) { $("#ctmsg").innerHTML = '<div class="err">' + esc(e.message) + "</div>"; }
+};
+window.delContact = async (id) => {
+  try { await call("contact_del", { id }); toast("اتحذف"); await reload(); } catch (e) { toast(e.message); }
+};
 function aiTab() {
   return `<h1>المساعد الذكي</h1>
     <div class="card col"><h3>مفتاح Claude</h3>
