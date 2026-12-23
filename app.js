@@ -459,7 +459,18 @@ function aiTab() {
 }
 function settingsTab() {
   const st = H.stats || {};
+  const S2 = H.settings || {};
   return `<h1>الإعدادات</h1>
+    <div class="card col"><h3>المدرس والمنصة</h3>
+      <div class="grid g2">
+        <label class="field"><span>اسم المنصة</span><input class="input" id="st_site" value="${esc(S2.site_name || "منصتي")}"></label>
+        <label class="field"><span>اسم المدرس</span><input class="input" id="st_teacher" value="${esc(S2.teacher_name || "")}"></label>
+        <label class="field"><span>المادة الدراسية</span><input class="input" id="st_subject" value="${esc(S2.subject || "الفيزياء")}"></label>
+        <label class="field"><span>رقم فودافون كاش</span><input class="input mono" id="st_vf" value="${esc(S2.vf_cash || "")}" inputmode="tel"></label>
+        <label class="field"><span>عنوان إنستاباي</span><input class="input mono" id="st_ip" value="${esc(S2.instapay || "")}"></label>
+      </div>
+      <button class="btn btn-primary" onclick="saveSettings()">حفظ بيانات المنصة</button>
+      <div id="stmsg"></div></div>
     <div class="card col"><h3>أرقام التحويل</h3>
       <p class="muted small">الأرقام دي اللي بتظهر للطالب في صفحة الشراء.</p>
       <label class="field"><span>الأرقام (فودافون كاش / إنستاباي)</span><textarea class="input" id="s_numbers" rows="3">${esc(H.numbers || "")}</textarea></label>
@@ -478,6 +489,12 @@ function settingsTab() {
       <p class="muted small">النسخة الاحتياطية بتترفع على Supabase Storage بعد كل تعديل وكل ساعة، وبتترجع تلقائي لو السيرفر قام من جديد. مفاتيح المساعد الذكي بتتخزن على السيرفر بس.</p></div>`;
 }
 
+window.saveSettings = async () => {
+  const body = { site_name: $("#st_site").value, teacher_name: $("#st_teacher").value, subject: $("#st_subject").value,
+                 vf_cash: $("#st_vf").value, instapay: $("#st_ip").value };
+  try { await call("settings", body); toast("تم حفظ بيانات المنصة"); await reload(); }
+  catch (e) { $("#stmsg").innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+};
 window.saveNumbers = async () => { try { await call("numbers", { numbers: $("#s_numbers").value }); toast("تم الحفظ"); await reload(); } catch (e) { toast(e.message); } };
 window.changeTeacherPass = async () => {
   try { await call("passwd", { old_password: $("#s_old").value, new_password: $("#s_new").value }); toast("تم تغيير كلمة المرور"); $("#smsg").innerHTML = '<div class="okbox">اتغيرت. هتستخدمها في الدخول الجاي.</div>'; }
@@ -682,14 +699,17 @@ window.openExam = (id) => {
 function gradingTab() {
   const list = H.essays || [];
   return `<h1>التصحيح اليدوي</h1>
-    <p class="muted small">${list.length} إجابة بانتظار التصحيح</p>
-    <div class="col">${list.map((e) => `<div class="card col" style="gap:8px">
-      <div class="row between"><strong>${esc(e.student)}</strong><span class="muted small">${esc(e.lesson)}</span></div>
-      <div class="small" style="white-space:pre-wrap">${esc(essayQuestion(e))}</div>
-      <div class="okbox small" style="white-space:pre-wrap">${esc(e.text || "(فاضي)")}</div>
-      <div class="row" style="gap:8px"><input class="input mono" id="m_${e.id}" type="number" placeholder="الدرجة من 100" style="max-width:160px">
-        <input class="input" id="n_${e.id}" placeholder="ملاحظة للطالب" style="max-width:260px">
-        <button class="btn btn-primary btn-sm" onclick="markEssay(${e.id})">اعتماد الدرجة</button></div></div>`).join("") || '<div class="empty">لا توجد إجابات بانتظار التصحيح</div>'}</div>`;
+    <p class="muted small">${list.length} ${arPlural(list.length, "إجابة", "إجابتين", "إجابات")} بانتظار التصحيح</p>
+    <div class="col">${list.map((e) => `<div class="card col" style="gap:10px">
+      <div class="row between wrap"><strong>${esc(e.student)} • ${esc(e.lesson)}</strong><span class="badge warn">بانتظار التصحيح</span></div>
+      <div class="small">درجة الاختياري التلقائية: <strong class="mono">${e.mcq != null ? e.mcq : "—"} / ${e.total_marks != null ? e.total_marks : "—"}</strong></div>
+      <div class="small" style="white-space:pre-wrap"><span class="muted">السؤال:</span> ${esc(essayQuestion(e))}</div>
+      <div class="okbox small" style="white-space:pre-wrap"><span class="muted">إجابة الطالب:</span> ${esc(e.text || "(فاضي)")}</div>
+      <div class="row wrap" style="gap:8px;align-items:flex-end">
+        <label class="field" style="max-width:150px"><span>الدرجة (من 4)</span><input class="input mono" id="m_${e.id}" type="number" min="0" max="4" step="0.5" placeholder="0"></label>
+        <label class="field grow" style="min-width:200px"><span>ملاحظة للطالب</span><input class="input" id="n_${e.id}" placeholder="ملاحظة (اختياري)"></label>
+        <button class="btn btn-primary btn-sm" onclick="markEssay(${e.id})">اعتماد الدرجة</button>
+      </div></div>`).join("") || '<div class="empty">مفيش إجابات بانتظار التصحيح دلوقتي</div>'}</div>`;
 }
 function essayQuestion(e) {
   try { const q = JSON.parse(e.examq || "[]")[e.qindex]; return q ? q.t : ""; } catch { return ""; }
@@ -743,7 +763,9 @@ function assistantsTab() {
 
 /* ---------- extra admin handlers ---------- */
 window.markEssay = async (id) => {
-  const mark = Number($("#m_" + id).value), note = $("#n_" + id).value;
+  const v = Number($("#m_" + id).value), note = $("#n_" + id).value;
+  if (!(v >= 0 && v <= 4)) return toast("الدرجة من 0 إلى 4");
+  const mark = Math.round((v / 4) * 100);
   try { const r = await call("essay_mark", { id, mark, note }); toast(r.waiting ? "تم حفظ الدرجة" : "تم اعتماد الامتحان"); await reload(); }
   catch (e) { toast(e.message); }
 };

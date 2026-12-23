@@ -313,13 +313,14 @@ def api(c, path, d, u, ip=''):
         out = {'name': u['name'], 'role': u['role'], 'perms': sorted(perms_of(c, u)) if staff else []}
         r = c.execute("select v from settings where k='numbers'").fetchone()
         out['numbers'] = r['v'] if r else ''
+        out['settings'] = {x['k']: x['v'] for x in c.execute("select k,v from settings where k in ('site_name','teacher_name','subject','vf_cash','instapay')")}
         if staff:
             out['lessons'] = [dict(r) for r in c.execute('select l.id,l.grade,l.title,l.free,coalesce(p.price,0) price from lessons l left join prices p on p.lesson=l.id order by l.grade,l.id')]
             out['plans'] = [dict(r) for r in c.execute('select * from plans')]
             out['pays'] = [dict(r) for r in c.execute("select p.id,p.price,p.method,p.sender,p.img_path,u.name,u.phone,coalesce(l.title,n.title) title from pays p join users u on u.id=p.user left join lessons l on l.id=p.lesson left join plans n on n.id=-p.lesson where p.status='pending' order by p.id")]
             out['answers'] = [dict(r) for r in c.execute('select a.id,a.answer,u.name,l.title,h.q from answers a join users u on u.id=a.user join lessons l on l.id=a.lesson join hw h on h.lesson=a.lesson where a.mark is null')]
             out['orders'] = [dict(r) for r in c.execute("select o.id,o.address,o.status,u.name,u.phone,b.title,b.price from orders o join users u on u.id=o.user join booklets b on b.id=o.booklet where o.status!='delivered'")]
-            out['essays'] = [dict(r) for r in c.execute("select e.id,e.text,e.qindex,e.created_at,u.name student,l.title lesson,a.pct,a.total_marks,(select q from exams x where x.lesson=e.lesson) examq from essays e join users u on u.id=e.user join lessons l on l.id=e.lesson join attempts a on a.id=e.attempt where e.mark is null order by e.id")]
+            out['essays'] = [dict(r) for r in c.execute("select e.id,e.text,e.qindex,e.created_at,u.name student,l.title lesson,a.pct,a.total_marks,a.mcq,(select q from exams x where x.lesson=e.lesson) examq from essays e join users u on u.id=e.user join lessons l on l.id=e.lesson join attempts a on a.id=e.attempt where e.mark is null order by e.id")]
             out['stats'] = {'students': c.execute("select count(*) n from users where role='student'").fetchone()['n'],
                             'pending': c.execute("select count(*) n from pays where status='pending'").fetchone()['n'],
                             'ungraded': c.execute("select count(*) n from essays where mark is null").fetchone()['n'],
@@ -629,6 +630,14 @@ def api(c, path, d, u, ip=''):
 
     if path == 'numbers':
         c.execute("insert or replace into settings values('numbers',?)", (s('numbers')[:200],))
+        return {}
+
+    if path == 'settings':
+        allow = ('site_name', 'teacher_name', 'subject', 'vf_cash', 'instapay', 'numbers')
+        for k in allow:
+            if k in d:
+                c.execute('insert or replace into settings values(?,?)', (k, str(d.get(k) or '')[:200]))
+        audit(c, u, 'settings.save')
         return {}
 
     if path == 'codes':
