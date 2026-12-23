@@ -1021,10 +1021,18 @@ window.editHw = async (item, hid) => {
   try { await call("hw_save", { item, id: hid, title, video }); toast("تم"); await reload(); } catch (e) { toast(e.message); }
 };
 function aiTab() {
+  const ai = H.ai || { has_key: false, used: 0, budget: 200000, pct: 0, warn: false };
   return `<h1>المساعد الذكي</h1>
-    <div class="card col"><h3>مفتاح Claude</h3>
+    <div class="card col"><h3>مفتاح Claude (${H.role === "admin" ? "واجهة الأدمن" : "واجهة المدرس"})</h3>
       <div class="row" style="gap:8px"><input class="input mono" id="ai_key" type="password" placeholder="sk-ant-..."><button class="btn btn-primary" onclick="saveKey()">حفظ</button></div>
-      <p class="muted small">المفتاح بيتخزن على السيرفر بس ومش بيرجع للمتصفح.</p></div>
+      <p class="muted small">كل واجهة ليها مفتاحها لوحدها، والمفتاح بيتخزن على السيرفر بس ومش بيرجع للمتصفح.</p>
+      <div class="row between"><span class="muted small">حالة المفتاح</span><span class="badge ${ai.has_key ? "ok" : "warn"}">${ai.has_key ? "متظبط" : "مش متظبط"}</span></div></div>
+    <div class="card col"><h3>استهلاك التوكن</h3>
+      <div class="muted small">مستخدم ${Number(ai.used).toLocaleString("en-US")} من ${Number(ai.budget).toLocaleString("en-US")} توكن (${ai.pct}%).</div>
+      <div class="progress"><span style="width:${Math.min(100, ai.pct)}%;background:${ai.warn ? "#DC2626" : "var(--teal)"};display:block;height:100%"></span></div>
+      ${ai.warn ? '<div class="err">المفتاح قرّب يخلص — اشحن الرصيد أو زوّد الحد.</div>' : ""}
+      <div class="row" style="gap:8px"><input class="input mono" id="ai_budget" inputmode="numeric" value="${Number(ai.budget)}"><button class="btn btn-outline btn-sm" onclick="saveBudget()">حفظ الحد</button></div>
+      <p class="muted small">التنبيه بيظهر هنا وفي لوحة الأدمن كمان لما الاستهلاك يوصل ٨٠٪.</p></div>
     <div class="card col"><h3>المحادثة</h3>
       <div id="chatLog" class="col" style="gap:8px"></div>
       <textarea id="chatText" rows="3" placeholder="مثال: ضيف حصة للصف الثالث بعنوان كذا، أو اقبل الدفع لرقم 01012345678"></textarea>
@@ -1216,6 +1224,10 @@ window.genCodes = async () => {
   catch (e) { toast(e.message); }
 };
 window.delLesson = async (id) => { if (!confirm("حذف الحصة؟")) return; try { await call("delete_lesson", { lesson: id }); toast("تم الحذف"); await reload(); } catch (e) { toast(e.message); } };
+window.saveBudget = async () => {
+  try { await call("ai_budget", { budget: $("#ai_budget").value }); toast("تم حفظ الحد"); await reload(); }
+  catch (e) { toast(e.message); }
+};
 window.saveKey = async () => { try { await call("apikey", { key: $("#ai_key").value }); toast("تم حفظ المفتاح"); } catch (e) { toast(e.message); } };
 window.sendChat = async () => {
   const text = $("#chatText").value.trim(); if (!text) return;

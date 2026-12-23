@@ -236,6 +236,7 @@ PERM_ACTIONS = {
     'answer_question': 'content', 'delete_question': 'content',
     'pay_methods': 'content',
     'lesson_hide': 'content', 'reopen_lesson': 'students',
+    'ai_status': 'content', 'ai_budget': 'content',
 }
 TEACHER_ONLY = {'apikey', 'chat', 'approve'}
 # أعمال الأدمن بس: شكل المنصة ونصوصها وأرقام الدفع والحسابات
@@ -503,6 +504,8 @@ def api(c, path, d, u, ip=''):
         out['numbers'] = r['v'] if r else ''
         out['settings'] = {x['k']: x['v'] for x in c.execute("select k,v from settings where k in ('site_name','teacher_name','subject','vf_cash','instapay','logo','hero_photo','hero_tagline','hero_sub','about_text','why_cards','video_url','video_on','accent','pay_methods')")}
         out['logo'] = out['settings'].get('logo', '')
+        if u['role'] in ('admin', 'teacher'):
+            out['ai'] = ai_status(c, u['role'])
         if staff:
             out['lessons'] = [dict(r) for r in c.execute('select l.id,l.grade,l.title,l.free,l.days,coalesce(p.price,0) price from lessons l left join prices p on p.lesson=l.id order by l.grade,l.id')]
             out['plans'] = [dict(r) for r in c.execute('select * from plans')]
@@ -1440,6 +1443,20 @@ def _remove_file(rel):
     try: os.remove(os.path.join(FILES, rel))
     except OSError: pass
 
+def _setting(c, k, dflt=''):
+    r = c.execute('select v from settings where k=?', (k,)).fetchone()
+    return (r['v'] if r and r['v'] is not None else dflt)
+
+
+def ai_status(c, role):
+    used = int(_setting(c, 'ai_tokens_' + role, '0') or 0)
+    budget = int(_setting(c, 'ai_budget_' + role, '200000') or 200000)
+    budget = max(budget, 1000)
+    pct = min(100, round(used * 100 / budget))
+    return {'role': role, 'has_key': bool(_setting(c, 'apikey_' + role, '')),
+            'used': used, 'budget': budget, 'pct': pct, 'warn': pct >= 80}
+
+
 def staff_extra(c, path, d, u, ip):
     s = lambda k: str(d.get(k, '')).strip()
     def num(k):
@@ -1447,20 +1464,33 @@ def staff_extra(c, path, d, u, ip):
         need(re.fullmatch(r'\d{1,9}', v), 'قيمة غير صحيحة'); return int(v)
     if path == 'apikey':
         need(s('key').startswith('sk-ant-') and len(s('key')) < 300, 'المفتاح غير صحيح')
-        c.execute("insert or replace into settings values('apikey',?)", (s('key'),))
-        audit(c, u, 'ai.key.set', detail='key updated', ip=ip)
-        return {}
+        c.execute("insert or replace into settings values(?,?)", ('apikey_' + u['role'], s('key')))
+        audit(c, u, 'ai.key.set', u['role'], detail='key updated', ip=ip)
+        return ai_status(c, u['role'])
+    if path == 'ai_status':
+        return ai_status(c, u['role'])
+    if path == 'ai_budget':
+        need(re.fullmatch(r'\d{3,9}', s('budget')), 'قيمة غير صحيحة')
+        c.execute("insert or replace into settings values(?,?)", ('ai_budget_' + u['role'], s('budget')))
+        audit(c, u, 'ai.budget.set', u['role'], detail=s('budget'), ip=ip)
+        return ai_status(c, u['role'])
     if path == 'chat':
-        r = c.execute("select v from settings where k='apikey'").fetchone()
-        need(r, 'حط مفتاح Claude API الأول')
+        key = _setting(c, 'apikey_' + u['role'], '')
+        need(key, 'حط مفتاح Claude API الأول')
         need(0 < len(s('text')) < 2000, 'اكتب رسالة')
         rate('chat:%d' % u['id'], 20, 600)
         try:
-            return assistant.run(c, r['v'], s('text'), lambda name, a: api(c, name, a, u, ip), bool(d.get('auto')), u['id'])
+            out = assistant.run(c, key, s('text'), lambda name, a: api(c, name, a, u, ip), bool(d.get('auto')), u['id'])
         except assistant.ProviderError as e:
             raise Err('Claude API رفض الطلب: %s' % e)
         except OSError:
             raise Err('مش قادر أوصل لـ Claude API')
+        tok = int(out.pop('tokens', 0) or 0)
+        if tok:
+            tot = int(_setting(c, 'ai_tokens_' + u['role'], '0') or 0) + tok
+            c.execute("insert or replace into settings values(?,?)", ('ai_tokens_' + u['role'], str(tot)))
+        out['usage'] = ai_status(c, u['role'])
+        return out
     if path == 'approve':
         item = assistant.take_pending(u['id'], s('id'))
         need(item, 'الطلب انتهى أو مش بتاعك')
@@ -1604,7 +1634,7 @@ class H(BaseHTTPRequestHandler):
             ip = (self.headers.get('X-Forwarded-For', '').split(',')[0].strip() or self.client_address[0])[:45]
             u = self.current_user(c)
             path = urlparse(self.path).path.removeprefix('/api/')
-            if path in ('apikey', 'chat', 'approve', 'stats'):
+            if path in ('apikey', 'chat', 'approve', 'stats', 'ai_status', 'ai_budget'):
                 need(u, 'سجّل الدخول', 401)
                 need(u['role'] in ('admin', 'teacher') or (path == 'stats' and 'students' in perms_of(c, u)), 'غير مسموح', 403)
                 out = staff_extra(c, path, d, u, ip)
