@@ -196,3 +196,46 @@ html.dark .badge.ok{background:#14532D;color:#86EFAC}
 .c-icon .ico-svg{color:var(--teal)}
 html.dark .c-icon .ico-svg{color:#80D5CB}
 .bell .ico-svg,.top .ico-svg{color:inherit}
+
+/* ===== لوحات ألوان المنصة ===== */
+:root{--accent-2:#0EA5E9;--accent-3:#F59E0B;--tint-1:#ECFDF5;--tint-2:#F1F5F9}
+html[data-accent="blue"]{--teal:#1D4ED8;--teal-strong:#1E3A8A;--accent-2:#0EA5E9;--accent-3:#F59E0B;--tint-1:#EFF6FF;--tint-2:#F5F3FF}
+html[data-accent="purple"]{--teal:#7C3AED;--teal-strong:#4C1D95;--accent-2:#EC4899;--accent-3:#F59E0B;--tint-1:#F5F3FF;--tint-2:#FDF2F8}
+html[data-accent="green"]{--teal:#15803D;--teal-strong:#14532D;--accent-2:#0EA5E9;--accent-3:#F59E0B;--tint-1:#F0FDF4;--tint-2:#ECFDF5}
+html[data-accent="orange"]{--teal:#EA580C;--teal-strong:#9A3412;--accent-2:#F59E0B;--accent-3:#0EA5E9;--tint-1:#FFF7ED;--tint-2:#FEF3C7}
+html[data-accent="red"]{--teal:#DC2626;--teal-strong:#991B1B;--accent-2:#F59E0B;--accent-3:#0EA5E9;--tint-1:#FEF2F2;--tint-2:#FFF1F2}
+
+/* ===== الوضع الليلي: أسود حقيقي ===== */
+html.dark{--bg:#000000;--surface:#0d0d0d;--surface-2:#141414;--surface-3:#1c1c1c;
+  --text:#ffffff;--muted:#c3cbc9;--outline:#2b2b2b;--outline-strong:#4d4d4d;--tint-1:#0d0d0d;--tint-2:#141414}
+html.dark[data-accent="teal"]{--teal:#5EEAD4;--teal-strong:#0F766E}
+html.dark[data-accent="blue"]{--teal:#93C5FD;--teal-strong:#1E3A8A}
+html.dark[data-accent="purple"]{--teal:#C4B5FD;--teal-strong:#4C1D95}
+html.dark[data-accent="green"]{--teal:#86EFAC;--teal-strong:#14532D}
+html.dark[data-accent="orange"]{--teal:#FDBA74;--teal-strong:#9A3412}
+html.dark[data-accent="red"]{--teal:#FCA5A5;--teal-strong:#991B1B}
+
+/* ===== ألوان أغنى في الرئيسية ===== */
+.hero-land{background:linear-gradient(135deg,var(--teal),var(--teal-strong) 60%,var(--accent-2))}
+html.dark .hero-land{background:linear-gradient(135deg,#0a0a0a,#101d1c 55%,#0b1a2b);border:1px solid var(--outline)}
+.why-card:nth-child(6n+1){background:linear-gradient(180deg,var(--tint-1),var(--surface));border-color:color-mix(in srgb,var(--teal) 35%,var(--outline))}
+.why-card:nth-child(6n+2){background:linear-gradient(180deg,var(--tint-2),var(--surface))}
+.why-card:nth-child(6n+3){background:linear-gradient(180deg,#FFFBEB,var(--surface))}
+.why-card:nth-child(6n+4){background:linear-gradient(180deg,#ECFEFF,var(--surface))}
+.why-card:nth-child(6n+5){background:linear-gradient(180deg,#F0FDF4,var(--surface))}
+.why-card:nth-child(6n+6){background:linear-gradient(180deg,#FEF2F2,var(--surface))}
+html.dark .why-card{background:linear-gradient(180deg,#141414,#0d0d0d)!important;border-color:var(--outline)}
+.why-card .why-num{background:linear-gradient(135deg,var(--teal),var(--accent-2))}
+html.dark .why-card .why-num{color:#04211F}
+section.card:nth-of-type(even){background:linear-gradient(180deg,var(--tint-1),var(--surface))}
+html.dark section.card:nth-of-type(even){background:var(--surface)!important}
+.swatch{display:inline-flex;align-items:center;gap:6px;border:2px solid var(--outline);background:var(--surface);color:var(--text);border-radius:12px;padding:6px 10px;cursor:pointer;font-size:13px}
+.swatch span{width:16px;height:16px;border-radius:50%;display:inline-block}
+.swatch.on{border-color:var(--teal);box-shadow:0 0 0 2px color-mix(in srgb,var(--teal) 25%,transparent)}
+
+/* ===== الوضع الليلي بنفسجي ===== */
+html.dark[data-accent="purple"] .hero-land{background:linear-gradient(135deg,#0a0007,#1a0b1f 55%,#2a0b2e)!important}
+html.dark[data-accent="purple"] .why-card .why-num{background:linear-gradient(135deg,#C4B5FD,#EC4899);color:#1a0014}
+html.dark[data-accent="purple"] .btn-primary{background:#C4B5FD;color:#1a0014}
+html.dark[data-accent="purple"] .ph-avatar{background:#2a0b2e;color:#F5D0FE;border:1px solid #6b21a8}
+html.dark[data-accent="purple"] .card,html.dark[data-accent="purple"] .top{background:#0d0d0d}

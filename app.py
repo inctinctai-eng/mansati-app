@@ -446,6 +446,7 @@ def api(c, path, d, u, ip=''):
                 'sub': st.get('hero_sub') or 'حصص مسجلة، ملازم، امتحانات بعد كل حصة، ومتابعة ولي الأمر.',
                 'about': st.get('about_text') or '', 'why': why if isinstance(why, list) else [],
                 'video': st.get('video_url') or '', 'video_on': st.get('video_on') == '1',
+                'accent': st.get('accent') or 'teal',
                 'contacts': [dict(r) for r in c.execute("select id,grp,title,dsc,icon,url from contacts where hidden=0 and coalesce(url,'')<>'' order by grp,sort,id")]}
 
     need(u, 'سجّل الدخول', 401)
@@ -482,7 +483,7 @@ def api(c, path, d, u, ip=''):
         out = {'name': u['name'], 'role': u['role'], 'theme': u['theme'] or '', 'perms': sorted(perms_of(c, u)) if staff else []}
         r = c.execute("select v from settings where k='numbers'").fetchone()
         out['numbers'] = r['v'] if r else ''
-        out['settings'] = {x['k']: x['v'] for x in c.execute("select k,v from settings where k in ('site_name','teacher_name','subject','vf_cash','instapay','logo','hero_photo','hero_tagline','hero_sub','about_text','why_cards','video_url','video_on')")}
+        out['settings'] = {x['k']: x['v'] for x in c.execute("select k,v from settings where k in ('site_name','teacher_name','subject','vf_cash','instapay','logo','hero_photo','hero_tagline','hero_sub','about_text','why_cards','video_url','video_on','accent')")}
         out['logo'] = out['settings'].get('logo', '')
         if staff:
             out['lessons'] = [dict(r) for r in c.execute('select l.id,l.grade,l.title,l.free,l.days,coalesce(p.price,0) price from lessons l left join prices p on p.lesson=l.id order by l.grade,l.id')]
@@ -1331,7 +1332,7 @@ def api(c, path, d, u, ip=''):
 
     if path == 'settings':
         allow = ('site_name', 'teacher_name', 'subject', 'vf_cash', 'instapay', 'numbers',
-                 'hero_tagline', 'hero_sub', 'about_text', 'video_url', 'video_on')
+                 'hero_tagline', 'hero_sub', 'about_text', 'video_url', 'video_on', 'accent')
         for k in allow:
             if k in d:
                 c.execute('insert or replace into settings values(?,?)', (k, str(d.get(k) or '')[:400]))
