@@ -318,6 +318,7 @@ def api(c, path, d, u, ip=''):
                 st['report'] = '\n'.join(lines if len(lines) > 1 else lines + ['لسه ماحلش أي امتحان أو واجب'])
                 st['stuck'] = [{'id': x['lesson'], 'title': x['title']} for x in sc if x['pass'] and x['tries'] >= 3 and (x['best'] or 0) < x['pass']]
             out['board'] = {g: [{'name': r['name'], 'points': r['points']} for r in board(c, g)[:10]] for g in (1, 2, 3)}
+            out['exam_info'] = {r['lesson']: {'pass': r['pass'], 'q': len(parse_exam(r['q'] or ''))} for r in c.execute('select lesson,pass,q from exams')}
             out['codes'] = [dict(r) for r in c.execute("""
                 select cd.code, cd.lesson, cd.used_at, coalesce(l.title,n.title) title, u.name used_name, u.phone used_phone
                 from codes cd left join lessons l on l.id=cd.lesson left join plans n on n.id=-cd.lesson
