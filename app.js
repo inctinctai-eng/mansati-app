@@ -55,7 +55,7 @@ function studentShell(inner, active) {
   <main><div class="container">${inner}</div></main>
   <div class="bottom-nav">${STUDENT_NAV.map(([h, l, i]) => `<a href="${h}" class="${active === h ? "active" : ""}"><span class="ico">${i}</span>${l}</a>`).join("")}</div>${supportBtn()}`;
 }
-const ADMIN_TABS = [["stats", "الإحصائيات"], ["content", "الكورسات والحصص"], ["exams", "الامتحانات والواجبات"], ["grading", "التصحيح اليدوي"], ["payments", "طلبات الدفع"], ["codes", "أكواد التفعيل"], ["students", "الطلاب"], ["parents", "متابعة ولي الأمر"], ["notes", "المذكرات والطلبات"], ["board", "لوحة الشرف"], ["assistants", "المساعدين"], ["contacts", "تواصل معي"], ["ai", "المساعد الذكي"], ["settings", "الإعدادات"]];
+const ADMIN_TABS = [["stats", "الإحصائيات"], ["content", "الكورسات والحصص"], ["exams", "الامتحانات والواجبات"], ["grading", "التصحيح اليدوي"], ["payments", "طلبات الدفع"], ["codes", "أكواد التفعيل"], ["students", "الطلاب"], ["parents", "متابعة ولي الأمر"], ["notes", "المذكرات والطلبات"], ["board", "لوحة الشرف"], ["assistants", "المساعدين"], ["contacts", "تواصل معي"], ["questions", "أسئلة الطلاب"], ["ai", "المساعد الذكي"], ["settings", "الإعدادات"]];
 function adminShell(inner, active) {
   return `${topbar(`<span class="badge">لوحة المدرس</span><button class="btn btn-outline btn-sm" onclick="logout()">خروج</button>`)}
   <main><div class="container"><div class="side">
@@ -249,6 +249,27 @@ function studentView(hash) {
       ${cta}
     </div>`, "#/lessons");
   }
+  if (hash.startsWith("#/ask")) {
+    const qs = H.questions || [];
+    const mine = (H.lessons || []).filter((l) => l.open);
+    return studentShell(`<div class="col" style="gap:14px"><h1>دعم علمي</h1>
+      <div class="card col">
+        <label class="field"><span>سؤالك</span><textarea class="input" id="q_body" rows="4" placeholder="اكتب السؤال بالتفصيل..."></textarea></label>
+        <label class="field"><span>الدرس (اختياري)</span><select id="q_lesson"><option value="0">عام</option>${mine.map((l) => `<option value="${l.id}">${esc(l.title)}</option>`).join("")}</select></label>
+        <label class="field"><span>صورة للسؤال (اختياري)</span>${filePick("q_img", "image/png,image/jpeg")}</label>
+        <button class="btn btn-primary" onclick="sendQuestion()">ابعت السؤال</button>
+        <div id="qmsg"></div>
+      </div>
+      <h2>أسئلتي</h2>
+      <div class="col">${qs.map((q) => `<div class="card col" style="gap:6px">
+        <div class="row between"><span class="muted small">${dOnly(q.created_at * 1000)}${q.lesson ? " • " + esc(q.lesson) : ""}</span>
+          ${q.answer ? '<span class="badge ok">اترد عليه</span>' : '<span class="badge warn">مستني الرد</span>'}</div>
+        <div style="white-space:pre-wrap">${esc(q.body)}</div>
+        ${q.img_path ? `<a class="btn btn-outline btn-sm" href="/qfile/${q.id}" target="_blank">صورة السؤال</a>` : ""}
+        ${q.answer ? `<div class="okbox" style="white-space:pre-wrap">${esc(q.answer)}</div>` : ""}
+      </div>`).join("") || '<div class="empty">مفيش أسئلة لسه</div>'}</div>
+    </div>`, "#/");
+  }
   if (hash.startsWith("#/contact")) {
     const list = H.contacts || [];
     return studentShell(`<div class="col" style="gap:14px"><h1>تواصل معي</h1>
@@ -407,6 +428,8 @@ function studentView(hash) {
     <div class="grid g3"><div class="stat"><div class="k">${open}</div><div class="l">حصص متاحة</div></div>
       <div class="stat"><div class="k">${H.rank ? `<span dir="ltr">#${H.rank}</span>` : "—"}</div><div class="l">ترتيبك</div></div>
       <div class="stat"><div class="k">${(H.courses || []).filter((c) => c.kind !== "lesson").length}</div><div class="l">كورسات</div></div></div>
+    <div class="card col"><div class="row between"><h3>دعم علمي</h3><a class="btn btn-outline btn-sm" href="#/ask">ابعت سؤالك</a></div>
+      <p class="muted small">سؤال في أي حاجة مش فاهمها — اكتبه (وصورة لو تحب) والمدرس بيرد عليك هنا.</p></div>
     <div class="card col"><div class="row between"><h3>تفعيل كود</h3></div>
       <div class="row" style="gap:8px"><input class="input mono" id="codeVal" placeholder="MN-XXXXXXXXXX"><button class="btn btn-primary" onclick="redeem()">تفعيل</button></div></div>
     <h2>الحصص</h2><div class="col">${lessons.map(lessonCard).join("") || '<div class="empty">لا توجد حصص لصفك بعد</div>'}</div>
@@ -420,7 +443,7 @@ function studentView(hash) {
 function adminView(hash) {
   const tab = (hash.split("/")[2] || "stats");
   const T = { stats: statsTab, content: contentTab, exams: examsTab, grading: gradingTab, payments: paymentsTab,
-    codes: codesTab, students: studentsTab, parents: parentsTab, notes: notesTab, board: boardTab, contacts: contactsTab,
+    codes: codesTab, students: studentsTab, parents: parentsTab, notes: notesTab, board: boardTab, contacts: contactsTab, questions: questionsTab,
     assistants: assistantsTab, ai: aiTab, settings: settingsTab };
   const body = (T[tab] || statsTab)();
   return adminShell(body, tab);
@@ -621,6 +644,40 @@ window.saveContact = async () => {
 window.delContact = async (id) => {
   try { await call("contact_del", { id }); toast("اتحذف"); await reload(); } catch (e) { toast(e.message); }
 };
+function questionsTab() {
+  const all = H.questions || [];
+  const open = all.filter((q) => !q.answer);
+  const done = all.filter((q) => q.answer);
+  const card = (q) => `<div class="card col" style="gap:8px">
+    <div class="row between"><strong>${esc(q.name || "")}</strong><span class="muted small mono">${esc(q.phone || "")} • صف ${q.grade || ""}</span></div>
+    <div class="muted small">${dOnly(q.created_at * 1000)}${q.lesson ? " • " + esc(q.lesson) : ""}</div>
+    <div style="white-space:pre-wrap">${esc(q.body)}</div>
+    ${q.img_path ? `<a class="btn btn-outline btn-sm" href="/qfile/${q.id}" target="_blank">صورة السؤال</a>` : ""}
+    ${q.answer
+      ? `<div class="okbox" style="white-space:pre-wrap">${esc(q.answer)}</div><button class="btn btn-outline btn-sm" onclick="reAnswer(${q.id})">تعديل الرد</button>`
+      : `<textarea class="input" id="ans_${q.id}" rows="3" placeholder="اكتب الرد..."></textarea>
+         <div class="row" style="gap:8px"><button class="btn btn-primary btn-sm" onclick="answerQ(${q.id})">إرسال الرد</button>
+         <button class="btn btn-danger btn-sm" onclick="delQ(${q.id})">حذف السؤال</button></div>`}
+  </div>`;
+  return `<h1>أسئلة الطلاب</h1>
+    <p class="muted small">الطلاب بيبعتوا أسئلتهم من صفحة «دعم علمي»، والرد بيظهرلهم فورًا بعد ما تحفظه.</p>
+    <div class="grid g2" style="align-items:start">
+      <div class="col"><h2>جديدة (${open.length})</h2>${open.map(card).join("") || '<div class="empty">مفيش أسئلة جديدة</div>'}</div>
+      <div class="col"><h2>متردود عليها (${done.length})</h2>${done.slice(0, 20).map(card).join("") || '<div class="empty">مفيش</div>'}</div>
+    </div>`;
+}
+window.answerQ = async (id) => {
+  const v = ($("#ans_" + id) || {}).value || "";
+  if (v.trim().length < 3) return toast("اكتب الرد الأول");
+  try { await call("answer_question", { id, answer: v }); toast("تم إرسال الرد"); await reload(); } catch (e) { toast(e.message); }
+};
+window.reAnswer = async (id) => {
+  const q = (H.questions || []).find((x) => x.id === id);
+  const v = prompt("الرد الحالي:", q ? q.answer || "" : "");
+  if (v == null) return;
+  try { await call("answer_question", { id, answer: v }); toast("اتحدث"); await reload(); } catch (e) { toast(e.message); }
+};
+window.delQ = async (id) => { try { await call("delete_question", { id }); toast("اتحذف"); await reload(); } catch (e) { toast(e.message); } };
 function aiTab() {
   return `<h1>المساعد الذكي</h1>
     <div class="card col"><h3>مفتاح Claude</h3>
@@ -883,6 +940,20 @@ window.submitBuy = async (id) => {
   const payload = { method: m ? m.value : "InstaPay", sender: $("#pay_sender").value, img };
   if (v === "lesson") payload.lesson = id; else payload.course = Number(v.split(":")[1]);
   try { await call("pay", payload); toast("تم إرسال الطلب — مستني مراجعة المدرس"); await reload(); } catch (e) { $("#paymsg").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+};
+window.sendQuestion = async () => {
+  const box = $("#qmsg");
+  const body = $("#q_body").value.trim();
+  if (body.length < 5) { box.innerHTML = '<div class="err">اكتب سؤالك (٥ حروف على الأقل)</div>'; return; }
+  const payload = { body, lesson: Number($("#q_lesson").value || 0) };
+  const f = ($("#q_img").files || [])[0];
+  if (f) {
+    if (!["image/png", "image/jpeg"].includes(f.type)) { box.innerHTML = '<div class="err">الصورة لازم PNG أو JPG</div>'; return; }
+    if (f.size > 2_000_000) { box.innerHTML = '<div class="err">الصورة أكبر من ٢ ميجا</div>'; return; }
+    payload.img = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(new Error("مش قادر أقرا الصورة")); r.readAsDataURL(f); });
+  }
+  try { await call("ask", payload); toast("تم إرسال سؤالك"); await reload(); }
+  catch (e) { box.innerHTML = '<div class="err">' + esc(e.message) + "</div>"; }
 };
 window.doRedeem = async (id) => {
   try { await call("redeem", { code: $("#code_in").value }); toast("الكود اتفعّل"); await reload(); } catch (e) { toast(e.message); }

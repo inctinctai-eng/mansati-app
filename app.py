@@ -9,7 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get('DB', os.path.join(HERE, 'data.db'))
 FILES = os.environ.get('FILES', os.path.join(HERE, 'files'))
 SESSION_DAYS = 30
-MAX_BODY = {'/api/pay': 3_000_000, '/api/pdf': 8_000_000, '/api/logo': 500_000, '/api/hero_photo': 900_000}
+MAX_BODY = {'/api/pay': 3_000_000, '/api/pdf': 8_000_000, '/api/logo': 500_000, '/api/hero_photo': 900_000, '/api/ask': 3_000_000}
 DEFAULT_MAX = 20_000
 
 def db():
@@ -39,6 +39,7 @@ create table if not exists plan_lessons(plan int,lesson int,primary key(plan,les
 create table if not exists courses(id integer primary key,grade int,title text,kind text default 'course',price int default 0,days int default 30,free int default 0,legacy_plan int,legacy_lesson int,created_at int);
 create table if not exists course_lessons(course int,lesson int,primary key(course,lesson));
 create table if not exists contacts(id integer primary key,grp text,title text,dsc text,icon text,url text,sort int default 0,hidden int default 0);
+create table if not exists questions(id integer primary key,user int,grade int,lesson int,body text,img_path text,answer text,answered_by int,answered_at int,created_at int);
 create table if not exists perms(user int primary key,p text);
 create table if not exists exams(lesson int primary key,pass int,q text,src text,minutes int default 0,title text);
 create table if not exists attempts(id integer primary key,user int,lesson int,pct int,created_at int,pending int default 0,mcq int default 0,essay_total int default 0,total_marks int default 0);
@@ -198,6 +199,7 @@ PERM_ACTIONS = {
     'mark': 'content', 'pdf': 'content', 'booklet': 'content', 'order': 'content', 'codes': 'content', 'plan': 'content',
     'plan_add': 'content', 'assistant': 'students', 'remove_assistant': 'students', 'numbers': 'content',
     'logo': 'content', 'course_save': 'content', 'hero_photo': 'content', 'contact_save': 'content', 'contact_del': 'content',
+    'answer_question': 'students', 'delete_question': 'students',
 }
 TEACHER_ONLY = {'apikey', 'chat', 'approve'}
 
@@ -436,6 +438,9 @@ def api(c, path, d, u, ip=''):
             out['plans'] = [dict(r) for r in c.execute('select * from plans')]
             out['courses'] = [dict(r) for r in c.execute("select cr.*,(select count(*) from course_lessons where course=cr.id) count from courses cr order by cr.grade desc, cr.kind, cr.id")]
             out['contacts'] = [dict(r) for r in c.execute('select * from contacts order by grp,sort,id')]
+            out['questions'] = [dict(r) for r in c.execute('''select q.*,u.name,u.phone,u.grade,coalesce(l.title,'') lesson
+                from questions q join users u on u.id=q.user left join lessons l on l.id=q.lesson
+                order by (q.answer is null) desc, q.id desc limit 200''')]
             for x in out['courses']:
                 x['lessons'] = [r[0] for r in c.execute('select lesson from course_lessons where course=?', (x['id'],))]
             out['pays'] = [dict(r) for r in c.execute("select p.id,p.price,p.method,p.sender,p.img_path,u.name,u.phone,coalesce(l.title,cr.title,n.title) title from pays p join users u on u.id=p.user left join lessons l on l.id=p.lesson left join courses cr on (p.course is not null and cr.id=p.course) or (p.course is null and cr.legacy_plan=-p.lesson) left join plans n on n.id=-p.lesson where p.status='pending' order by p.id")]
@@ -525,6 +530,9 @@ def api(c, path, d, u, ip=''):
             out['rank'] = next((n for n, r in enumerate(b, 1) if r['id'] == u['id']), None)
             out['booklets'] = [dict(r) for r in c.execute('select * from booklets where grade=?', (u['grade'],))]
             out['contacts'] = [dict(r) for r in c.execute("select id,grp,title,dsc,icon,url from contacts where hidden=0 and coalesce(url,'')<>'' order by grp,sort,id")]
+            out['questions'] = [dict(r) for r in c.execute('''select q.id,q.body,q.answer,q.created_at,q.answered_at,q.img_path,
+                coalesce(l.title,'') lesson from questions q left join lessons l on l.id=q.lesson
+                where q.user=? order by q.id desc limit 30''', (u['id'],))]
             out['my_pays'] = [dict(r) for r in c.execute("""
                 select p.id,p.price,p.method,p.status,p.created_at,
                        coalesce(l.title,cr.title,n.title) title,
@@ -647,8 +655,49 @@ def api(c, path, d, u, ip=''):
         audit(c, u, 'pay.request', item['id'], '%s %s' % (price, s('method')))
         return {}
 
+    if path == 'ask' and not staff:
+        rate('ask:%d' % u['id'], 10, 3600)
+        body = s('body')
+        need(5 <= len(body) <= 2000, 'اكتب سؤالك (٥ حروف على الأقل)')
+        lid = 0
+        try:
+            lid = int(str(d.get('lesson') or 0))
+        except Exception:
+            lid = 0
+        if lid:
+            need(c.execute('select 1 from lessons where id=? and grade=?', (lid, u['grade'])).fetchone(), 'الدرس غير متاح')
+        rel = ''
+        img = s('img')
+        if img:
+            m = re.fullmatch(r'data:image/(png|jpeg);base64,([A-Za-z0-9+/=]+)', img)
+            need(m and len(img) < 2_800_000, 'ارفع صورة PNG أو JPG أقل من 2 ميجا')
+            raw = base64.b64decode(m.group(2) + '=' * (-len(m.group(2)) % 4), validate=False)
+            need(len(raw) < 2_000_000, 'الصورة كبيرة')
+            rel = os.path.join('questions', '%s.%s' % (secrets.token_hex(16), 'png' if m.group(1) == 'png' else 'jpg'))
+            full = os.path.join(FILES, rel)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            open(full, 'wb').write(raw)
+        cur = c.execute('insert into questions(user,grade,lesson,body,img_path,created_at) values(?,?,?,?,?,?)',
+                        (u['id'], u['grade'], lid, body[:2000], rel, int(time.time())))
+        audit(c, u, 'question.ask', cur.lastrowid)
+        return {'id': cur.lastrowid}
+
     # ---------- staff actions ----------
     require(c, u, path)
+
+    if path == 'answer_question':
+        need(3 <= len(s('answer')) <= 2000, 'اكتب الرد (٣ حروف على الأقل)')
+        cur = c.execute('update questions set answer=?,answered_by=?,answered_at=? where id=?',
+                        (s('answer')[:2000], u['id'], int(time.time()), num('id')))
+        need(cur.rowcount, 'السؤال غير موجود')
+        audit(c, u, 'question.answer', num('id'))
+        return {}
+
+    if path == 'delete_question':
+        cur = c.execute('delete from questions where id=?', (num('id'),))
+        need(cur.rowcount, 'السؤال غير موجود')
+        audit(c, u, 'question.delete', num('id'))
+        return {}
 
     if path == 'decide':
         need(s('status') in ('approved', 'rejected'), 'حالة غير صحيحة')
@@ -1060,6 +1109,8 @@ class H(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path.startswith('/file/'):
             return self.serve_file(path[6:])
+        if path.startswith('/qfile/'):
+            return self.serve_qfile(path[7:])
         name = self.STATIC.get(path)
         if path == '/favicon.ico':
             return self.send(204, b'', 'image/x-icon')
@@ -1070,6 +1121,22 @@ class H(BaseHTTPRequestHandler):
                 with open(full, 'rb') as f:
                     return self.send(200, f.read(), ctype)
         self.send(404, b'not found', 'text/plain')
+
+    def serve_qfile(self, token):
+        c = db()
+        try:
+            u = self.current_user(c)
+            need(u, 'سجّل الدخول', 401)
+            row = c.execute('select * from questions where id=? and img_path is not null', (token,)).fetchone()
+            need(row, 'الملف غير موجود', 404)
+            staff = u['role'] != 'student'
+            need(staff or row['user'] == u['id'], 'غير مسموح', 403)
+            full = os.path.join(FILES, row['img_path'])
+            need(os.path.exists(full), 'الملف غير موجود', 404)
+            ctype = mimetypes.guess_type(full)[0] or 'image/jpeg'
+            return self.send(200, open(full, 'rb').read(), ctype)
+        finally:
+            c.close()
 
     def serve_file(self, token):
         c = db()
