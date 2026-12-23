@@ -174,11 +174,13 @@ def lessons_for(c, u):
         (select 1 from pays y where y.user=:uid and y.lesson=l.id and y.status='pending') as pending
       from lessons l left join prices p on p.lesson=l.id where l.grade=:g order by l.id""",
       {'uid': u['id'], 'g': u['grade']}).fetchall()
-    out, blocked = [], False
+    out, blocked = [], {}
     for r in rows:
         l = dict(r)
+        l['plan'] = c.execute('select plan from plan_lessons where lesson=? limit 1', (l['id'],)).fetchone()
+        l['plan'] = l['plan']['plan'] if l['plan'] else None
         l['open'] = bool(l['free'] or l['by_code'] or l['by_pay'])
-        l['wait'] = bool(l['open'] and blocked)
+        l['wait'] = bool(l['open'] and l['plan'] and blocked.get(l['plan']))
         if l['wait']: l['open'] = False
         l['pending'] = bool(l['pending'])
         ex = c.execute('select * from exams where lesson=?', (l['id'],)).fetchone()
@@ -189,7 +191,7 @@ def lessons_for(c, u):
             l['exam'] = {'best': best, 'passed': passed, 'left': max(0, 3 - n - waiting), 'waiting': waiting, 'q': []}
             if l['open'] and not passed and n + waiting < 3:
                 l['exam']['q'] = [{'t': q['t'], 'type': q.get('type', 'mcq'), 'o': q.get('o', []), 'p': q.get('p', 1)} for q in json.loads(ex['q'])]
-            if (l['open'] or l['wait']) and not passed: blocked = True
+            if (l['open'] or l['wait']) and not passed and l['plan']: blocked[l['plan']] = True
         h = c.execute('select q from hw where lesson=?', (l['id'],)).fetchone()
         if h and l['open']:
             a = c.execute('select answer,mark,note from answers where user=? and lesson=?', (u['id'], l['id'])).fetchone()
