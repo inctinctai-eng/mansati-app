@@ -207,52 +207,54 @@ async function loadReview() {
     const r = await call("attempt_review", { attempt: window.REV_ID });
     const a = r.attempt || {};
     const qs = r.questions || [];
-    const essayGot = Math.round(Number(a.essay_total || 0) * 100) / 100;
     const essayMax = Math.round(qs.filter((q) => q.type === "essay").reduce((s2, q) => s2 + Number(q.p || 0), 0) * 100) / 100;
+    const essayGot = Math.round(Number(a.essay_total || 0) * 100) / 100;
     const got = Math.round((Number(a.mcq || 0) + essayGot) * 100) / 100;
-    const right = qs.filter((q) => q.type === "mcq" && q.ok).length;
-    const wrong = qs.filter((q) => q.type === "mcq" && !q.ok).length;
-    const edge = (ok) => "border-inline-start:5px solid " + (ok ? "var(--success)" : "var(--error)");
-    const wrap = "padding:12px;border-radius:14px;border:1px solid rgba(127,90,240,.18)";
-    box.innerHTML = `<div class="card col" style="gap:14px">
-      <div class="row between wrap" style="gap:10px">
-        <h3 style="margin:0">${esc(a.title || "الامتحان")}</h3>
-        <span class="badge ${a.pct >= 60 ? "ok" : "err"} mono">${got} من ${a.total_marks} — ${a.pct}%</span>
+    // حالة السؤال: green = الدرجة كاملة / أحمر = غلط أو صفر / amber = نص درجة
+    const stateOf = (q) => {
+      if (q.type === "mcq") return q.ok ? "ok" : "bad";
+      if (q.got === null || q.got === undefined) return "wait";
+      const g2 = Number(q.got), full = Number(q.p || 0);
+      if (g2 >= full) return "ok";
+      if (g2 <= 0) return "bad";
+      return "part";
+    };
+    const skin = {
+      ok: { bg: "rgba(34,197,94,.07)", bd: "rgba(34,197,94,.35)", badge: "ok" },
+      part: { bg: "rgba(245,158,11,.09)", bd: "rgba(245,158,11,.4)", badge: "warn" },
+      bad: { bg: "rgba(186,26,26,.06)", bd: "rgba(186,26,26,.3)", badge: "err" },
+      wait: { bg: "rgba(127,90,240,.06)", bd: "rgba(127,90,240,.25)", badge: "warn" },
+    };
+    box.innerHTML = `<div class="col" style="gap:12px">
+      <div class="card col" style="gap:6px">
+        <div class="row between wrap"><h3 style="margin:0">${esc(a.title || "الامتحان")}</h3>
+          <span class="badge ${a.pct >= 60 ? "ok" : "err"} mono">${got} من ${a.total_marks} — ${a.pct}%</span></div>
+        <div class="muted small">اختياري ${a.mcq} + مقالي ${essayGot} من ${essayMax}</div>
       </div>
-      <div class="row wrap" style="gap:8px">
-        <span class="badge ok">${right} اختياري صح</span>
-        <span class="badge err">${wrong} اختياري غلط</span>
-        <span class="badge">مقالي ${essayGot} من ${essayMax}</span>
-      </div>
-      <div class="muted small">ده نفس شكل الامتحان وقت ما حليته. الإجابة الصح بالأخضر، واللي اخترته غلط بالأحمر.</div>
-      <div class="col" style="gap:14px">${qs.map((q, i) => {
-        if (q.type === "essay") {
-          const full = Number(q.got || 0) >= Number(q.p || 0) && q.got !== null && q.got !== undefined;
-          return `<div class="col" style="gap:8px;${wrap};${edge(full)}">
-            <div class="row between wrap"><strong>سؤال ${i + 1} — مقالي</strong>
-              <span class="badge ${full ? "ok" : "warn"}">${q.got === null || q.got === undefined ? "بيتصحح" : q.got + " من " + q.p}</span></div>
-            <div style="white-space:pre-wrap;font-weight:600">${esc(q.t)}</div>
-            <div class="muted small">إجابتك</div>
-            ${q.text ? `<div class="answer-box" style="white-space:pre-wrap">${esc(q.text)}</div>` : ""}
-            ${(q.imgs || []).length ? `<div class="col" style="gap:6px">${q.imgs.map((id, k) => `<a href="/qfile/${id}" target="_blank" rel="noopener"><img class="essay-img" src="/qfile/${id}" alt="صورة إجابة الطالب ${k + 1}"></a>`).join("")}</div>` : ""}
-            ${!q.text && !(q.imgs || []).length ? '<div class="muted small">مفيش إجابة مرفوعة للسؤال ده.</div>' : ""}
-            ${q.note ? `<div class="small">ملاحظة المدرس: ${esc(q.note)}</div>` : ""}
-          </div>`;
-        }
-        return `<div class="col" style="gap:8px;${wrap};${edge(q.ok)}">
+      ${qs.map((q, i) => {
+        const st = stateOf(q), sk = skin[st];
+        const label = q.type === "mcq"
+          ? (q.ok ? "صح +" + q.p : "غلط — 0 من " + q.p)
+          : (q.got === null || q.got === undefined ? "بيتصحح" : q.got + " من " + q.p);
+        return `<div class="card col" style="gap:10px;background:${sk.bg};border:1px solid ${sk.bd}">
           <div class="row between wrap"><strong>سؤال ${i + 1}</strong>
-            <span class="badge ${q.ok ? "ok" : "err"}">${q.ok ? "صح +" + q.p : "غلط — 0 من " + q.p}</span></div>
+            <span class="badge ${sk.badge}">${label}</span></div>
           <div style="white-space:pre-wrap;font-weight:600">${esc(q.t)}</div>
-          <div class="col" style="gap:6px">${(q.options || []).map((o, k) => {
-            const isRight = k === q.correct_index, isMine = k === q.mine_index;
-            const cls = isRight ? "okbox" : isMine ? "err" : "";
-            const mark = isRight ? " — الإجابة الصح" : isMine ? " — اللي اخترته" : "";
-            const lead = isRight ? "✓ " : isMine ? "✗ " : "• ";
-            return `<div class="${cls} small" style="padding:6px 10px;border-radius:10px">${lead}${esc(o)}${mark}</div>`;
-          }).join("")}</div>
-          ${q.explain ? `<div class="muted small" style="white-space:pre-wrap">ليه؟ ${esc(q.explain)}</div>` : ""}
+          ${q.type === "essay"
+            ? `${q.text ? `<div class="answer-box" style="white-space:pre-wrap">${esc(q.text)}</div>` : ""}
+               ${(q.imgs || []).length ? `<div class="col" style="gap:6px">${q.imgs.map((id, k) => `<a href="/qfile/${id}" target="_blank" rel="noopener"><img class="essay-img" src="/qfile/${id}" alt="صورة إجابة الطالب ${k + 1}"></a>`).join("")}</div>` : ""}
+               ${!q.text && !(q.imgs || []).length ? '<div class="muted small">مفيش إجابة مرفوعة للسؤال ده.</div>' : ""}
+               ${q.note ? `<div class="small muted">ملاحظة المدرس: ${esc(q.note)}</div>` : ""}`
+            : `<div class="col" style="gap:6px">${(q.options || []).map((o, k) => {
+                const isRight = k === q.correct_index, isMine = k === q.mine_index;
+                const bg = isRight ? "rgba(34,197,94,.16)" : isMine ? "rgba(186,26,26,.14)" : "rgba(127,90,240,.05)";
+                const bd = isRight ? "1px solid rgba(34,197,94,.45)" : isMine ? "1px solid rgba(186,26,26,.4)" : "1px solid transparent";
+                return `<div class="small" style="display:flex;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:10px;background:${bg};border:${bd}">
+                  <span>${esc(o)}</span><span style="font-weight:700;color:${isRight ? "var(--success)" : isMine ? "var(--error)" : "inherit"}">${isRight ? "✓ الصح" : isMine ? "✗ اختيارك" : ""}</span></div>`;
+              }).join("")}</div>
+               ${q.explain ? `<div class="small" style="white-space:pre-wrap;background:rgba(127,90,240,.08);border-radius:10px;padding:8px 10px">ليه؟ ${esc(q.explain)}</div>` : ""}`}
         </div>`;
-      }).join("")}</div>
+      }).join("")}
       <div class="row"><a class="btn btn-outline btn-sm" href="#/results">→ رجوع للنتائج</a></div>
     </div>`;
   } catch (e) { box.innerHTML = '<div class="err">' + esc(e.message) + "</div>"; }
