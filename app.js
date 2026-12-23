@@ -123,7 +123,7 @@ function studentView(hash) {
   if (hash.startsWith("#/board")) {
     return studentShell(`<h1>لوحة الشرف</h1><div class="card col"><table><thead><tr><th>#</th><th>الطالب</th><th>المحافظة</th><th>النقاط</th></tr></thead><tbody>
       ${(H.top || []).map((r, i) => `<tr><td class="mono">${i + 1}</td><td>${esc(r.name)}</td><td class="small">${esc(r.gov || "—")}</td><td class="mono">${r.points}</td></tr>`).join("") || '<tr><td colspan="4" class="muted center">لا توجد نتائج</td></tr>'}
-    </tbody></table>${H.rank ? `<div class="okbox">ترتيبك: #${H.rank}</div>` : ""}</div>`, "#/board");
+    </tbody></table>${H.rank ? `<div class="okbox">ترتيبك: <span dir="ltr">#${H.rank}</span></div>` : ""}</div>`, "#/board");
   }
   if (hash.startsWith("#/booklets")) {
     return studentShell(`<h1>المذكرات المطبوعة</h1><div class="grid g2">${(H.booklets || []).map((b) => `<div class="card col"><h3>${esc(b.title)}</h3>
@@ -142,7 +142,7 @@ function studentView(hash) {
       <div class="list">${ls.map((l) => `<div class="item">
         <div class="grow"><div class="t">${esc(l.title)}</div>
           <div class="muted small">${l.free ? "مجاني • " : ""}${l.exam && l.exam.passed ? "نجحت في امتحانها " + l.exam.best + "%" : l.open ? "مفتوحة — لسه محلتش امتحانها" : l.wait ? "مقفولة — انجح في امتحان الحصة السابقة" : l.pending ? "طلب الدفع تحت المراجعة" : "محتاجة دفع أو كود"}</div></div>
-        ${l.open ? `<a class="btn btn-primary btn-sm" href="#/lesson/${l.id}">مشاهدة</a>` : l.wait ? '<span class="badge warn">مقفولة</span>' : l.pending ? '<span class="badge warn">قيد المراجعة</span>' : `<a class="btn btn-amber btn-sm" href="#/buy/${l.id}">ادفع ${money(l.price || 0)}</a>`}</div>`).join("") || '<div class="empty">مفيش حصص في الصف ده لسه</div>'}</div>
+        ${l.open ? `<a class="btn btn-primary btn-sm" href="#/lesson/${l.id}">مشاهدة</a>` : l.wait ? '<span class="badge warn">مقفولة</span>' : l.pending ? '<span class="badge warn">قيد المراجعة</span>' : `${Number(l.price) > 0 ? `<a class="btn btn-amber btn-sm" href="#/buy/${l.id}">ادفع ${money(l.price)}</a>` : '<span class="badge warn">السعر مش محدد</span>'}`}</div>`).join("") || '<div class="empty">مفيش حصص في الصف ده لسه</div>'}</div>
     </div>`, "#/lessons");
   }
   if (hash.startsWith("#/lesson/")) {
@@ -150,7 +150,7 @@ function studentView(hash) {
     const l = (H.lessons || []).find((x) => x.id === id);
     if (!l) return studentShell(`<div class="empty">الحصة غير موجودة</div>`, "#/lessons");
     if (!l.open) return studentShell(`<div class="col"><h1>${esc(l.title)}</h1><div class="empty">الحصة مقفولة — محتاجة دفع أو كود، أو انجح في امتحان الحصة اللي قبلها</div>
-      ${l.price ? `<a class="btn btn-amber" href="#/buy/${l.id}">ادفع ${money(l.price)}</a>` : ""}<a class="btn btn-outline" href="#/lessons">رجوع للحصص</a></div>`, "#/lessons");
+      ${Number(l.price) > 0 ? `<a class="btn btn-amber" href="#/buy/${l.id}">ادفع ${money(l.price)}</a>` : '<div class="muted small">السعر لسه مش محدد من المدرس</div>'}<a class="btn btn-outline" href="#/lessons">رجوع للحصص</a></div>`, "#/lessons");
     const ex = l.exam || {};
     const cta = ex.passed ? `<div class="okbox">نجحت في امتحان الحصة بنسبة ${ex.best}%</div>`
       : ex.q && ex.q.length ? `<button class="btn btn-primary btn-block" onclick="takeExam(${l.id})">الانتقال إلى امتحان الحصة${ex.left != null ? " (" + ex.left + " محاولات)" : ""}</button>`
@@ -177,7 +177,7 @@ function studentView(hash) {
     return studentShell(`<div class="col"><h1>الشراء والدفع</h1>
       <div class="card col"><h3>نوع الاشتراك</h3>
         <div class="grid g3">
-          <label class="opt"><input type="radio" name="buykind" value="lesson" checked onchange="buyKind()"> <span>حصة</span><strong class="mono">${money(l.price || 0)}</strong></label>
+          <label class="opt"><input type="radio" name="buykind" value="lesson" checked onchange="buyKind()"> <span>حصة</span><strong class="mono">${Number(l.price) > 0 ? money(l.price) : "غير محدد"}</strong></label>
           ${plans.map((p) => `<label class="opt"><input type="radio" name="buykind" value="plan:${p.id}" onchange="buyKind()"> <span>${esc(p.title)}</span><strong class="mono">${money(p.price)}</strong></label>`).join("")}
         </div>
         <div class="muted small" id="buywhat">${esc(l.title || "الحصة")}</div>
@@ -235,7 +235,7 @@ function studentView(hash) {
       <div class="list">${ls.map((l) => `<div class="item">
         <div class="grow"><div class="t">${esc(l.title)}</div>
           <div class="muted small">${l.free ? "مجاني • " : ""}${l.exam && l.exam.passed ? "نجحت في امتحانها " + l.exam.best + "%" : l.open ? "مفتوحة — لسه محلتش امتحانها" : l.wait ? "مقفولة — انجح في امتحان الحصة السابقة" : l.pending ? "طلب الدفع تحت المراجعة" : "محتاجة دفع أو كود"}</div></div>
-        ${l.open ? `<a class="btn btn-primary btn-sm" href="#/lesson/${l.id}">مشاهدة</a>` : l.wait ? '<span class="badge warn">مقفولة</span>' : l.pending ? '<span class="badge warn">قيد المراجعة</span>' : `<a class="btn btn-amber btn-sm" href="#/buy/${l.id}">ادفع ${money(l.price || 0)}</a>`}</div>`).join("") || '<div class="empty">مفيش حصص في الصف ده لسه</div>'}</div>
+        ${l.open ? `<a class="btn btn-primary btn-sm" href="#/lesson/${l.id}">مشاهدة</a>` : l.wait ? '<span class="badge warn">مقفولة</span>' : l.pending ? '<span class="badge warn">قيد المراجعة</span>' : `${Number(l.price) > 0 ? `<a class="btn btn-amber btn-sm" href="#/buy/${l.id}">ادفع ${money(l.price)}</a>` : '<span class="badge warn">السعر مش محدد</span>'}`}</div>`).join("") || '<div class="empty">مفيش حصص في الصف ده لسه</div>'}</div>
     </div>`, "#/lessons");
   }
   if (hash.startsWith("#/lesson/")) {
@@ -243,7 +243,7 @@ function studentView(hash) {
     const l = (H.lessons || []).find((x) => x.id === id);
     if (!l) return studentShell(`<div class="empty">الحصة غير موجودة</div>`, "#/lessons");
     if (!l.open) return studentShell(`<div class="col"><h1>${esc(l.title)}</h1><div class="empty">الحصة مقفولة — محتاجة دفع أو كود، أو انجح في امتحان الحصة اللي قبلها</div>
-      ${l.price ? `<a class="btn btn-amber" href="#/buy/${l.id}">ادفع ${money(l.price)}</a>` : ""}<a class="btn btn-outline" href="#/lessons">رجوع للحصص</a></div>`, "#/lessons");
+      ${Number(l.price) > 0 ? `<a class="btn btn-amber" href="#/buy/${l.id}">ادفع ${money(l.price)}</a>` : '<div class="muted small">السعر لسه مش محدد من المدرس</div>'}<a class="btn btn-outline" href="#/lessons">رجوع للحصص</a></div>`, "#/lessons");
     const ex = l.exam || {};
     const cta = ex.passed ? `<div class="okbox">نجحت في امتحان الحصة بنسبة ${ex.best}%</div>`
       : ex.q && ex.q.length ? `<button class="btn btn-primary btn-block" onclick="takeExam(${l.id})">الانتقال إلى امتحان الحصة${ex.left != null ? " (" + ex.left + " محاولات)" : ""}</button>`
@@ -270,7 +270,7 @@ function studentView(hash) {
     return studentShell(`<div class="col"><h1>الشراء والدفع</h1>
       <div class="card col"><h3>نوع الاشتراك</h3>
         <div class="grid g3">
-          <label class="opt"><input type="radio" name="buykind" value="lesson" checked onchange="buyKind()"> <span>حصة</span><strong class="mono">${money(l.price || 0)}</strong></label>
+          <label class="opt"><input type="radio" name="buykind" value="lesson" checked onchange="buyKind()"> <span>حصة</span><strong class="mono">${Number(l.price) > 0 ? money(l.price) : "غير محدد"}</strong></label>
           ${plans.map((p) => `<label class="opt"><input type="radio" name="buykind" value="plan:${p.id}" onchange="buyKind()"> <span>${esc(p.title)}</span><strong class="mono">${money(p.price)}</strong></label>`).join("")}
         </div>
         <div class="muted small" id="buywhat">${esc(l.title || "الحصة")}</div>
@@ -311,7 +311,7 @@ function studentView(hash) {
   return studentShell(`<div class="col" style="gap:18px">
     <div><h1>أهلاً ${esc((H.name || "").split(" ")[0])}</h1><p class="muted">الصف ${H.grade === 3 ? "الثالث" : H.grade === 2 ? "الثاني" : "الأول"} الثانوي</p></div>
     <div class="grid g3"><div class="stat"><div class="k">${open}</div><div class="l">حصص متاحة</div></div>
-      <div class="stat"><div class="k">${H.rank || "—"}</div><div class="l">ترتيبك</div></div>
+      <div class="stat"><div class="k">${H.rank ? `<span dir="ltr">#${H.rank}</span>` : "—"}</div><div class="l">ترتيبك</div></div>
       <div class="stat"><div class="k">${(H.plans || []).length}</div><div class="l">اشتراكات</div></div></div>
     <div class="card col"><div class="row between"><h3>تفعيل كود</h3></div>
       <div class="row" style="gap:8px"><input class="input mono" id="codeVal" placeholder="MN-XXXXXXXXXX"><button class="btn btn-primary" onclick="redeem()">تفعيل</button></div></div>
@@ -386,7 +386,7 @@ async function loadResults() {
     if (!box) return;
     box.innerHTML = `<h1>النتائج والدرجات</h1>
       <div class="grid g3"><div class="stat"><div class="k">${r.average}%</div><div class="l">المعدل التراكمي</div></div>
-        <div class="stat"><div class="k">${r.rank || "—"}</div><div class="l">ترتيبك</div></div>
+        <div class="stat"><div class="k">${r.rank ? `<span dir="ltr">#${r.rank}</span>` : "—"}</div><div class="l">ترتيبك</div></div>
         <div class="stat"><div class="k">${Math.round(r.points || 0)}</div><div class="l">النقاط</div></div></div>
       <div class="table-wrap"><table><thead><tr><th>الاختبار</th><th>التاريخ</th><th>الدرجة</th><th>الحالة</th></tr></thead><tbody>
       ${(r.attempts || []).map((a) => `<tr><td>${esc(a.title)}</td><td class="small">${dOnly(a.created_at * 1000)}</td>
@@ -424,7 +424,7 @@ function contentTab() {
     <div class="table-wrap"><table><thead><tr><th>العنوان</th><th>الصف</th><th>النوع</th><th>السعر</th><th>مدة الإتاحة</th><th>امتحان</th><th>إجراءات</th></tr></thead><tbody>
       ${list.map((l) => `<tr><td>${esc(l.title)}</td><td class="mono">${l.grade}</td>
         <td>${l.free ? '<span class="badge ok">مجاني</span>' : '<span class="badge">مدفوع</span>'}</td>
-        <td class="mono">${l.free ? "0 ج.م" : money(l.price || 0)}</td>
+        <td class="mono">${l.free ? "مجاني" : (Number(l.price) > 0 ? money(l.price) : '<span class="muted">غير محدد</span>')}</td>
         <td class="small">${l.days || 30} يوماً من التفعيل</td>
         <td class="small">${ex[l.id] ? ex[l.id].q + " سؤال • نجاح " + ex[l.id].pass + "%" : '<span class="muted">مفيش</span>'}</td>
         <td><div class="row" style="gap:6px;flex-wrap:wrap">
@@ -646,7 +646,7 @@ async function loadResults() {
     if (!box) return;
     box.innerHTML = `<h1>النتائج والدرجات</h1>
       <div class="grid g3"><div class="stat"><div class="k">${r.average}%</div><div class="l">المعدل التراكمي</div></div>
-        <div class="stat"><div class="k">${r.rank || "—"}</div><div class="l">ترتيبك</div></div>
+        <div class="stat"><div class="k">${r.rank ? `<span dir="ltr">#${r.rank}</span>` : "—"}</div><div class="l">ترتيبك</div></div>
         <div class="stat"><div class="k">${Math.round(r.points || 0)}</div><div class="l">النقاط</div></div></div>
       <div class="table-wrap"><table><thead><tr><th>الاختبار</th><th>التاريخ</th><th>الدرجة</th><th>الحالة</th></tr></thead><tbody>
       ${(r.attempts || []).map((a) => `<tr><td>${esc(a.title)}</td><td class="small">${dOnly(a.created_at * 1000)}</td>
