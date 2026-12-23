@@ -87,3 +87,22 @@ def start(db_path):
 
 def status():
     return {'enabled': enabled(), 'bucket': BUCKET, 'interval': INTERVAL}
+
+
+def snapshot_now(db_path):
+    if enabled():
+        return upload(db_path)
+    return False
+
+def on_shutdown(db_path):
+    """نسخة أخيرة قبل إيقاف الخدمة (Render يبعت SIGTERM عند كل نشر)."""
+    import signal
+    def handler(signum, frame):
+        print('shutting down, saving snapshot', flush=True)
+        upload(db_path)
+        raise SystemExit(0)
+    try:
+        signal.signal(signal.SIGTERM, handler)
+        signal.signal(signal.SIGINT, handler)
+    except Exception:
+        pass

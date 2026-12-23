@@ -713,6 +713,8 @@ class H(BaseHTTPRequestHandler):
 if __name__ == '__main__':
     backup.start(DB_PATH)
     init()
+    backup.snapshot_now(DB_PATH)
+    backup.on_shutdown(DB_PATH)
     port = int(os.environ.get('PORT', 8000))
     print('http://localhost:%d' % port, flush=True)
     ThreadingHTTPServer(('0.0.0.0', port), H).serve_forever()
