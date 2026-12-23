@@ -235,7 +235,7 @@ PERM_ACTIONS = {
     'plan_add': 'content', 'assistant': 'students', 'remove_assistant': 'students', 'numbers': 'content',
     'logo': 'content', 'course_save': 'content', 'hero_photo': 'content', 'contact_save': 'content', 'contact_del': 'content',
     'answer_question': 'content', 'delete_question': 'content',
-    'essay_points': 'content',
+    'essay_points': 'content', 'exam_save': 'content',
     'pay_methods': 'content',
     'lesson_hide': 'content', 'reopen_lesson': 'students',
     'ai_status': 'content', 'ai_budget': 'content', 'ai_plan': 'content',
@@ -365,7 +365,7 @@ def exam_text(src, qjson):
             out.append(it.get('t', ''))
         else:
             lines = [it.get('t', '')]
-            ai = it.get('a', 0)
+            ai = it.get('c', it.get('a', 0))
             for i, o in enumerate(opts):
                 lines.append(('*' if i == ai else '') + o)
             out.append('\n'.join(lines))
@@ -619,7 +619,15 @@ def api(c, path, d, u, ip=''):
                 st['week'] = '\n'.join(lines)
             out['board'] = {g: [{'name': r['name'], 'points': r['points'], 'gov': r['gov']} for r in board(c, g)[:10]] for g in (1, 2, 3)}
             out['board_all'] = [{'name': r['name'], 'points': r['points'], 'gov': r['gov'], 'grade': r['grade']} for r in board_all(c)[:20]]
-            out['exam_info'] = {r['lesson']: {'pass': r['pass'], 'q': len(parse_exam(r['q'] or '')), 'text': exam_text(r['src'], r['q'])[:4000], 'minutes': r['minutes'] or 0, 'title': r['title'] or ''} for r in c.execute('select lesson,pass,q,src,minutes,title from exams')}
+            out['exam_info'] = {}
+            for r in c.execute('select lesson,pass,q,src,minutes,title from exams'):
+                try:
+                    qlist = json.loads(r['q'] or '[]')
+                except Exception:
+                    qlist = []
+                out['exam_info'][r['lesson']] = {'pass': r['pass'], 'q': len(qlist), 'list': qlist,
+                                                 'text': exam_text(r['src'], r['q'])[:4000],
+                                                 'minutes': r['minutes'] or 0, 'title': r['title'] or ''}
             out['codes'] = [dict(r) for r in c.execute("""
                 select cd.code, cd.lesson, cd.used_at, coalesce(l.title,n.title) title, u.name used_name, u.phone used_phone
                 from codes cd left join lessons l on l.id=cd.lesson left join plans n on n.id=-cd.lesson
@@ -698,7 +706,7 @@ def api(c, path, d, u, ip=''):
 
     # ---------- student actions ----------
     if path == 'results' and not staff:
-        rows = [dict(r) for r in c.execute('''select a.id,a.lesson,a.pct,a.pending,a.created_at,l.title,
+        rows = [dict(r) for r in c.execute('''select a.id,a.lesson,a.pct,a.pending,a.created_at,a.mcq,a.essay_total,a.total_marks,l.title,
             (select count(*) from attempts x where x.user=a.user and x.lesson=a.lesson) tries
             from attempts a join lessons l on l.id=a.lesson where a.user=? order by a.id desc''', (u['id'],))]
         graded = [r for r in rows if not r['pending']]
@@ -775,7 +783,8 @@ def api(c, path, d, u, ip=''):
             if x.get('type') == 'essay':
                 essays.append((i, s('q%d' % i)[:3000]))
             elif s('q%d' % i) == str(x['c']):
-                mcq += int(x.get('p', 1))
+                mcq += float(x.get('p', 1) or 1)
+        mcq = round(mcq, 2)
         tm = total_marks(q)
         pct = round(100 * mcq / tm) if tm else 0
         cur = c.execute('insert into attempts(user,lesson,pct,created_at,pending,mcq,essay_total,total_marks) values(?,?,?,?,?,?,?,?)',
@@ -1105,6 +1114,42 @@ def api(c, path, d, u, ip=''):
         c.execute('insert or replace into exams(lesson,pass,q,src,minutes,title) values(?,?,?,?,?,?)', (num('lesson'), num('pass'), json.dumps(q, ensure_ascii=False), s('text')[:8000], max(0, min(240, num('minutes') if d.get('minutes') else 0)), s('title')[:120]))
         audit(c, u, 'exam.set', num('lesson'), '%d سؤال' % len(q))
         return {}
+
+    if path == 'exam_save':
+        lesson = num('lesson')
+        need(c.execute('select 1 from lessons where id=?', (lesson,)).fetchone(), 'الحصة مش موجودة')
+        need(1 <= num('pass') <= 100, 'درجة النجاح من 1 إلى 100')
+        pend = c.execute('select count(*) n from essays where lesson=? and mark is null', (lesson,)).fetchone()['n']
+        need(not pend, 'فيه %d إجابة مقالية بانتظار التصحيح على الامتحان ده — صحّحها الأول وبعدين عدّل الأسئلة' % pend)
+        src = d.get('questions')
+        need(isinstance(src, list) and 0 < len(src) <= 50, 'الامتحان فاضي أو طويل')
+        out_q = []
+        for x in src:
+            t = str(x.get('t') or '').strip()
+            need(len(t) >= 3, 'فيه سؤال من غير نص')
+            try:
+                p = float(x.get('p'))
+            except Exception:
+                p = -1
+            need(0 < p <= 1000000, 'درجة السؤال غير صحيحة')
+            p = int(p) if p.is_integer() else round(p, 2)
+            if str(x.get('type')) == 'essay':
+                out_q.append({'t': t, 'type': 'essay', 'p': p})
+            else:
+                opts = [str(y).strip() for y in (x.get('o') or []) if str(y).strip()]
+                need(2 <= len(opts) <= 6, 'كل سؤال اختياري محتاج من اختيارين لـ 6')
+                try:
+                    ci = int(x.get('c'))
+                except Exception:
+                    ci = -1
+                need(0 <= ci < len(opts), 'اختار الإجابة الصح لكل سؤال اختياري')
+                out_q.append({'t': t, 'type': 'mcq', 'o': opts, 'c': ci, 'p': p})
+        need(sum(1 for x in out_q if x['type'] == 'essay') <= 20, 'أقصى 20 سؤال مقالي')
+        mins = max(0, min(240, num('minutes') if d.get('minutes') else 0))
+        c.execute('insert or replace into exams(lesson,pass,q,src,minutes,title) values(?,?,?,?,?,?)',
+                  (lesson, num('pass'), json.dumps(out_q, ensure_ascii=False), '', mins, s('title')[:120]))
+        audit(c, u, 'exam.saved', lesson, '%d سؤال' % len(out_q))
+        return {'ok': True, 'count': len(out_q), 'total': total_marks(out_q)}
 
     if path == 'homework':
         need(c.execute('select 1 from lessons where id=?', (num('lesson'),)).fetchone() and 0 < len(s('text')) <= 3000, 'اكتب أسئلة الواجب')
