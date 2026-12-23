@@ -64,7 +64,7 @@ function bell() {
 }
 function topbar(right = "") {
   return `<header class="top"><div class="container">${brand()}<div class="spacer"></div>
-    ${bell()}<button class="btn btn-ghost btn-sm" onclick="theme()" title="الوضع الليلي">${document.documentElement.classList.contains("dark") ? "☀" : "☾"}</button>${right}</div></header>`;
+    ${bell()}<button class="btn btn-ghost btn-sm" onclick="theme()" title="الوضع الليلي">${icon(document.documentElement.classList.contains("dark") ? "sun" : "moon", 18)}</button>${right}</div></header>`;
 }
 const STUDENT_NAV = [["#/", "الرئيسية", "⌂"], ["#/lessons", "حصصي", "▤"], ["#/results", "نتائجي", "◈"], ["#/board", "الأوائل", "★"], ["#/booklets", "المذكرات", "▣"], ["#/contact", "تواصل", "☎"], ["#/account", "حسابي", "☺"]];
 function studentShell(inner, active) {
@@ -152,12 +152,44 @@ function videoEmbed(u) {
   return `<video class="player-video" src="${esc(url)}" controls playsinline></video>`;
 }
 window.closeIntro = () => { const m = document.getElementById("intro"); if (m) m.remove(); };
+const ICON_PATHS = {
+  sun: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.4M12 19v2.4M2.6 12h2.4M19 12h2.4M5.4 5.4l1.7 1.7M16.9 16.9l1.7 1.7M18.6 5.4l-1.7 1.7M7.1 16.9l-1.7 1.7"/>',
+  moon: '<path d="M20 14.5A8.2 8.2 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>',
+  facebook: '<path d="M14.5 8.5H17V5h-2.5C12 5 10.5 6.6 10.5 9v2H8v3.5h2.5V22H14v-7.5h2.6l.4-3.5H14V9c0-.4.1-.5.5-.5z"/>',
+  youtube: '<rect x="2.5" y="6" width="19" height="12" rx="4"/><path d="M11 9.8l4.4 2.4-4.4 2.4z" fill="currentColor" stroke="none"/>',
+  tiktok: '<path d="M15 4c.4 2.2 1.9 3.6 4 3.9v2.6c-1.5 0-2.9-.5-4-1.3v6.1a5.2 5.2 0 1 1-5.2-5.2c.3 0 .6 0 .9.1v2.7a2.6 2.6 0 1 0 1.8 2.4V4z"/>',
+  instagram: '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17" cy="7" r="1.2" fill="currentColor" stroke="none"/>',
+  whatsapp: '<path d="M4 20l1.3-3.9A8 8 0 1 1 12 20a8 8 0 0 1-3.9-1z"/><path d="M9.2 9.5c.4-.6.8-.5 1.1 0l.6 1.1c.2.4 0 .7-.3 1 .4 1 1.2 1.8 2.2 2.2.3-.3.6-.5 1-.3l1.1.6c.5.3.6.7 0 1.1-1.3 1-3.4.2-4.7-1.1s-2.1-3.4-1-4.6z" stroke="none" fill="currentColor"/>',
+  telegram: '<path d="M21 4L3 11l5 1.6L18 6.5 10.5 14l.4 5 3-3.6 4 2.6z"/>',
+  support: '<path d="M4 13v-1a8 8 0 0 1 16 0v1"/><rect x="2.6" y="13" width="4" height="6" rx="2"/><rect x="17.4" y="13" width="4" height="6" rx="2"/><path d="M19.4 19v.6a2.4 2.4 0 0 1-2.4 2.4H13"/>',
+  image: '<rect x="3" y="4.5" width="18" height="15" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4.5 4 3.5 3-2.5 4 3.5"/>',
+  chat: '<path d="M4 5.5h16v10H9l-5 4z"/>',
+  link: '<path d="M9.5 14.5l5-5"/><path d="M8 11.5L6.2 13.3a3.6 3.6 0 0 0 5 5L13 16.5"/><path d="M16 12.5l1.8-1.8a3.6 3.6 0 0 0-5-5L11 7.5"/>'
+};
+function icon(name, size) {
+  const d = ICON_PATHS[name] || ICON_PATHS.link;
+  const s = size || 20;
+  return `<svg class="ico-svg" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+}
+function contactIcon(c) {
+  const k = String(c.icon || "").trim();
+  if (ICON_PATHS[k]) return k;
+  const s = ((c.title || "") + " " + (c.url || "")).toLowerCase();
+  if (/facebook|فيسبوك|جروب/.test(s)) return "facebook";
+  if (/youtube|يوتيوب/.test(s)) return "youtube";
+  if (/tiktok|تيك/.test(s)) return "tiktok";
+  if (/instagram|إنستجرام|انستجرام/.test(s)) return "instagram";
+  if (/whatsapp|واتساب/.test(s)) return "whatsapp";
+  if (/telegram|تليجرام/.test(s)) return "telegram";
+  if (/دعم|support/.test(s)) return "support";
+  return "link";
+}
 function contactGroups(list) {
   const groups = {};
   (list || []).forEach((c) => { (groups[c.grp] = groups[c.grp] || []).push(c); });
   return Object.keys(groups).map((g) => `<section class="card col"><h2>${esc(g)}</h2>
     <div class="grid g2">${groups[g].map((c) => `<a class="contact-card" href="${esc(c.url)}" target="_blank" rel="noopener">
-      <span class="c-icon">${esc(c.icon || "🔗")}</span>
+      <span class="c-icon">${icon(contactIcon(c), 22)}</span>
       <span class="c-body"><strong>${esc(c.title)}</strong><span class="muted small">${esc(c.dsc || "")}</span></span>
     </a>`).join("")}</div></section>`).join("");
 }
@@ -165,14 +197,14 @@ function supportBtn() {
   const list = (H && H.contacts) || (PUB && PUB.contacts) || [];
   const first = list.find((c) => /دعم/.test(c.title)) || list[0];
   if (!first) return "";
-  return `<a class="support-fab" href="${esc(first.url)}" target="_blank" rel="noopener" title="دعم فني">💬<span>دعم</span></a>`;
+  return `<a class="support-fab" href="${esc(first.url)}" target="_blank" rel="noopener" title="دعم فني">${icon("chat", 20)}<span>دعم</span></a>`;
 }
 function publicView() {
   const P = PUB || {};
   const name = P.name || S.name, teacher = P.teacher || "المدرس";
   const why = P.why || [];
   const mark = P.logo ? `<img class="logo-img" src="${esc(P.logo)}" alt="">` : `<span class="logo">م</span>`;
-  return `<header class="top"><div class="container"><a class="brand" href="#/">${mark}<span>${esc(name)}</span></a><div class="spacer"></div><button class="btn btn-ghost btn-sm" onclick="theme()" title="الوضع الليلي">${document.documentElement.classList.contains("dark") ? "☀" : "☾"}</button></div></header>
+  return `<header class="top"><div class="container"><a class="brand" href="#/">${mark}<span>${esc(name)}</span></a><div class="spacer"></div><button class="btn btn-ghost btn-sm" onclick="theme()" title="الوضع الليلي">${icon(document.documentElement.classList.contains("dark") ? "sun" : "moon", 18)}</button></div></header>
   <main><div class="container col" style="max-width:980px;gap:18px">
     <section class="hero-land${P.photo ? "" : " no-photo"}">
       <div class="hero-copy">
@@ -337,7 +369,7 @@ function studentView(hash) {
           <textarea class="input" id="ch_body" rows="2" placeholder="اكتب رسالتك..."></textarea>
           <input type="file" id="ch_imgs" accept="image/png,image/jpeg" multiple class="hidden-file" onchange="pickedImgs(this)">
           <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
-            <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('ch_imgs').click()">📎 صور</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('ch_imgs').click()">${icon("image", 16)} صور</button>
             <span class="muted small" id="ch_imgs_txt">مفيش صور مختارة</span>
             <div class="spacer"></div>
             <button class="btn btn-primary btn-sm" onclick="sendSupport()">إرسال</button>
@@ -701,7 +733,7 @@ function contactsTab() {
       <label class="field"><span>المجموعة</span><select id="ct_grp">${groups.map((g) => `<option value="${esc(g)}" ${ed.grp === g ? "selected" : ""}>${esc(g)}</option>`).join("")}</select></label>
       <label class="field"><span>اسم الكارت</span><input class="input" id="ct_title" value="${esc(ed.title || "")}"></label>
       <label class="field"><span>سطر الوصف</span><input class="input" id="ct_dsc" value="${esc(ed.dsc || "")}"></label>
-      <label class="field"><span>أيقونة (إيموجي)</span><input class="input" id="ct_icon" value="${esc(ed.icon || "🔗")}"></label>
+      <label class="field"><span>الأيقونة</span><select id="ct_icon">${[["facebook", "فيسبوك"], ["youtube", "يوتيوب"], ["tiktok", "تيك توك"], ["instagram", "إنستجرام"], ["whatsapp", "واتساب"], ["telegram", "تليجرام"], ["support", "دعم"], ["chat", "محادثة"], ["link", "لينك"]].map(([k, l]) => `<option value="${k}" ${contactIcon(ed) === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       <label class="field"><span>اللينك (https://...)</span><input class="input mono" id="ct_url" value="${esc(ed.url || "")}"></label>
       <div class="grid g2"><label class="field"><span>الترتيب</span><input class="input mono" id="ct_sort" type="number" value="${ed.sort || 0}"></label>
       <label class="row small" style="gap:6px;align-self:end"><input type="checkbox" id="ct_hidden" ${ed.hidden ? "checked" : ""}> مخفي</label></div>

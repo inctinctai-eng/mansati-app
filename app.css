@@ -191,3 +191,8 @@ html.dark .hero-land .muted{color:#BDC9C6}
 html.dark .ph-avatar{background:#E6F4F1;color:#0F766E}
 html.dark .btn-primary{background:#80D5CB;color:#04211F}
 html.dark .badge.ok{background:#14532D;color:#86EFAC}
+
+.ico-svg{display:inline-block;vertical-align:-3px}
+.c-icon .ico-svg{color:var(--teal)}
+html.dark .c-icon .ico-svg{color:#80D5CB}
+.bell .ico-svg,.top .ico-svg{color:inherit}
