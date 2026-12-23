@@ -1,4 +1,5 @@
 """منصتي — نسخة مُصلَّحة (v2). Python 3.9+، مكتبة قياسية فقط."""
+import threading
 import assistant, backup, json, sqlite3, hashlib, hmac, secrets, os, re, time, base64, mimetypes
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
@@ -814,10 +815,16 @@ class H(BaseHTTPRequestHandler):
                 except Exception: pass
 
 if __name__ == '__main__':
-    backup.start(DB_PATH)
-    init()
-    backup.snapshot_now(DB_PATH)
-    backup.on_shutdown(DB_PATH)
+    # نفتح البورت الأول عشان فحص البورت في الاستضافة ينجح بسرعة، وبعدين نجهّز الداتابيز
     port = int(os.environ.get('PORT', 8000))
+    srv = ThreadingHTTPServer(('0.0.0.0', port), H)
+    srv.daemon_threads = True
     print('http://localhost:%d' % port, flush=True)
-    ThreadingHTTPServer(('0.0.0.0', port), H).serve_forever()
+    try:
+        backup.start(DB_PATH)
+        init()
+    except Exception as e:
+        print('startup warning:', e, flush=True)
+    threading.Thread(target=lambda: backup.snapshot_now(DB_PATH), daemon=True).start()
+    backup.on_shutdown(DB_PATH)
+    srv.serve_forever()
