@@ -121,8 +121,8 @@ function lessonCard(l) {
 }
 function studentView(hash) {
   if (hash.startsWith("#/board")) {
-    return studentShell(`<h1>لوحة الشرف</h1><div class="card col"><table><thead><tr><th>#</th><th>الطالب</th><th>النقاط</th></tr></thead><tbody>
-      ${(H.top || []).map((r, i) => `<tr><td class="mono">${i + 1}</td><td>${esc(r.name)}</td><td class="mono">${r.points}</td></tr>`).join("") || '<tr><td colspan="3" class="muted center">لا توجد نتائج</td></tr>'}
+    return studentShell(`<h1>لوحة الشرف</h1><div class="card col"><table><thead><tr><th>#</th><th>الطالب</th><th>المحافظة</th><th>النقاط</th></tr></thead><tbody>
+      ${(H.top || []).map((r, i) => `<tr><td class="mono">${i + 1}</td><td>${esc(r.name)}</td><td class="small">${esc(r.gov || "—")}</td><td class="mono">${r.points}</td></tr>`).join("") || '<tr><td colspan="4" class="muted center">لا توجد نتائج</td></tr>'}
     </tbody></table>${H.rank ? `<div class="okbox">ترتيبك: #${H.rank}</div>` : ""}</div>`, "#/board");
   }
   if (hash.startsWith("#/booklets")) {
@@ -425,10 +425,11 @@ function contentTab() {
       ${list.map((l) => `<tr><td>${esc(l.title)}</td><td class="mono">${l.grade}</td>
         <td>${l.free ? '<span class="badge ok">مجاني</span>' : '<span class="badge">مدفوع</span>'}</td>
         <td class="mono">${l.free ? "0 ج.م" : money(l.price || 0)}</td>
-        <td class="small">30 يوماً من التفعيل</td>
+        <td class="small">${l.days || 30} يوماً من التفعيل</td>
         <td class="small">${ex[l.id] ? ex[l.id].q + " سؤال • نجاح " + ex[l.id].pass + "%" : '<span class="muted">مفيش</span>'}</td>
         <td><div class="row" style="gap:6px;flex-wrap:wrap">
           <button class="btn btn-outline btn-sm" onclick="editPrice(${l.id})">سعر</button>
+          <button class="btn btn-outline btn-sm" onclick="editDays(${l.id})">مدة</button>
           <button class="btn btn-outline btn-sm" onclick="editExam(${l.id})">امتحان</button>
           <button class="btn btn-danger btn-sm" onclick="delLesson(${l.id})">حذف</button></div></td></tr>`).join("") || '<tr><td colspan="7" class="center muted">مفيش حصص</td></tr>'}
     </tbody></table></div>
@@ -516,7 +517,11 @@ window.addLesson = async () => {
   catch (e) { toast(e.message); }
 };
 window.setPrice = async () => { try { await call("price", { lesson: Number($("#p_lesson").value), price: Number($("#p_price").value) }); toast("تم"); await reload(); } catch (e) { toast(e.message); } };
-window.setExam = async () => { try { await call("exam", { lesson: Number($("#e_lesson").value), pass: Number($("#e_pass").value), text: $("#e_text").value }); toast("تم حفظ الامتحان"); } catch (e) { toast(e.message); } };
+window.setExam = async () => {
+  const t = document.getElementById("e_title"), m = document.getElementById("e_minutes");
+  try { await call("exam", { lesson: Number($("#e_lesson").value), pass: Number($("#e_pass").value), text: $("#e_text").value,
+      title: t ? t.value : "", minutes: m ? Number(m.value) : 0 }); toast("تم حفظ الامتحان"); await reload(); } catch (e) { toast(e.message); }
+};
 window.genCodes = async () => {
   try { const r = await call("codes", { lesson: String($("#c_lesson").value), count: Number($("#c_count").value) });
     $("#codesOut").innerHTML = `<div class="okbox mono" style="white-space:pre-wrap">${r.codes.map(esc).join("\n")}</div>`; }
@@ -544,17 +549,39 @@ window.orderBooklet = async (id) => { const a = prompt("العنوان بالت�
 window.getPdf = async (lesson) => { try { const r = await call("getpdf", { lesson }); const a = document.createElement("a"); a.href = r.data; a.download = "lesson.pdf"; a.click(); } catch (e) { toast(e.message); } };
 window.takeExam = async (lesson) => {
   const l = (H.lessons || []).find((x) => x.id === lesson); if (!l || !l.exam) return;
+  const ex = l.exam;
   const box = document.createElement("div"); box.className = "modal"; box.id = "modal";
-  box.innerHTML = `<div class="card col"><h3>${esc(l.title)}</h3><div id="exq" class="col">${l.exam.q.map((q, i) => `<div class="col" style="gap:6px"><strong>${esc(q.t)}</strong>
-    ${q.o.map((o, j) => `<label class="row small" style="gap:6px"><input type="radio" name="q${i}" value="${j}"> ${esc(o)}</label>`).join("")}</div>`).join("")}</div>
-    <button class="btn btn-primary" onclick="submitExam(${lesson})">تسليم</button><button class="btn btn-ghost btn-sm" onclick="closeModal()">إلغاء</button></div>`;
+  const mins = ex.minutes || 0;
+  box.innerHTML = `<div class="card col"><div class="row between wrap"><h3>${esc(ex.title || l.title)}</h3>
+      ${mins ? `<span class="badge warn mono" id="exTimer">${mins}:00</span>` : ""}</div>
+    <div id="exq" class="col">${ex.q.map((q, i) => `<div class="col" style="gap:6px"><strong>${esc(q.t)}</strong>
+      ${q.type === "essay"
+        ? `<textarea class="input" id="eq${i}" name="q${i}" rows="4" placeholder="اكتب إجابتك هنا (تصحيح يدوي)"></textarea>`
+        : q.o.map((o, k) => `<label class="row small" style="gap:6px"><input type="radio" name="q${i}" value="${k}"> ${esc(o)}</label>`).join("")}</div>`).join("")}</div>
+    <div class="row" style="gap:8px"><button class="btn btn-primary" onclick="submitExam(${lesson})">تسليم</button>
+      <button class="btn btn-ghost btn-sm" onclick="closeModal()">إلغاء</button></div></div>`;
   document.body.appendChild(box);
+  if (mins) {
+    let left = mins * 60;
+    window._exTimer = setInterval(() => {
+      left -= 1;
+      const el = document.getElementById("exTimer");
+      if (!el) { clearInterval(window._exTimer); return; }
+      const m = Math.floor(Math.max(0, left) / 60), s2 = Math.max(0, left) % 60;
+      el.textContent = m + ":" + String(s2).padStart(2, "0");
+      if (left <= 0) { clearInterval(window._exTimer); toast("خلص الوقت — بيتم التسليم"); submitExam(lesson); }
+    }, 1000);
+  }
 };
 window.closeModal = () => { const m = $("#modal"); if (m) m.innerHTML = ""; };
 window.submitExam = async (lesson) => {
   const l = (H.lessons || []).find((x) => x.id === lesson);
   const d = { lesson };
-  l.exam.q.forEach((q, i) => { const el = $(`input[name="q${i}"]:checked`); if (el) d["q" + i] = el.value; });
+  if (window._exTimer) { clearInterval(window._exTimer); window._exTimer = null; }
+  l.exam.q.forEach((q, i) => {
+    if (q.type === "essay") { const ta = document.getElementById("eq" + i); if (ta) d["q" + i] = ta.value; }
+    else { const el = $(`input[name="q${i}"]:checked`); if (el) d["q" + i] = el.value; }
+  });
   try { const r = await call("submit", d); closeModal(); toast("درجتك " + r.pct + "%"); await reload(); } catch (e) { toast(e.message); }
 };
 window.doHomework = async (lesson) => {
@@ -645,6 +672,8 @@ function statsTab() {
 }
 let CURGRADE = 0;
 window.setGrade = (g) => { CURGRADE = g; render(); };
+window.editDays = (id) => { const v = prompt("مدة الإتاحة بالأيام (1-365)"); if (v === null) return;
+  call("days", { lesson: id, days: Number(v) }).then(() => { toast("تم تحديث المدة"); return reload(); }).catch((e) => toast(e.message)); };
 window.editPrice = (id) => { const v = prompt("السعر بالجنيه"); if (v === null) return; setPriceValue(id, Number(v)); };
 window.setPriceValue = async (id, price) => { try { await call("price", { lesson: id, price }); toast("تم تحديث السعر"); await reload(); } catch (e) { toast(e.message); } };
 window.editExam = (id) => { location.hash = "#/admin/exams"; setTimeout(function () { var s = document.getElementById("e_lesson"); if (s) s.value = String(id); }, 300); };
@@ -655,6 +684,10 @@ function examsTab() {
     <div class="grid g2">
       <div class="card col"><h3>امتحان أو واجب</h3>
         <label class="field"><span>الحصة</span><select id="e_lesson" onchange="loadExam()">${(H.lessons || []).map((l) => `<option value="${l.id}">${esc(l.title)}</option>`).join("")}</select></label>
+        <div class="grid g2">
+          <label class="field"><span>عنوان الامتحان</span><input class="input" id="e_title" placeholder="مثال: امتحان قانون أوم"></label>
+          <label class="field"><span>المدة (دقيقة — 0 يعني بدون مؤقت)</span><input class="input mono" id="e_minutes" type="number" value="0" min="0" max="240"></label>
+        </div>
         <label class="field"><span>درجة النجاح %</span><input class="input mono" id="e_pass" type="number" value="60"></label>
         <label class="field"><span>الأسئلة</span><textarea id="e_text" rows="10" oninput="previewExam()" placeholder="سؤال اختيار:
 اختيار
@@ -689,6 +722,9 @@ window.loadExam = () => {
   const info = (H.exam_info || {})[id];
   $("#e_text").value = info ? info.text : "";
   $("#e_pass").value = info ? info.pass : 60;
+  const t = document.getElementById("e_title"), m = document.getElementById("e_minutes");
+  if (t) t.value = info ? (info.title || "") : "";
+  if (m) m.value = info ? (info.minutes || 0) : 0;
   previewExam();
 };
 window.openExam = (id) => {
@@ -743,8 +779,8 @@ function boardTab() {
   <div class="grid g3" style="margin-top:16px">${grades.map(([g, label]) => {
     const rows = B[g] || [];
     return `<div class="card col"><h3>${label}</h3>
-      ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>#</th><th>الطالب</th><th>النقاط</th></tr></thead><tbody>
-        ${rows.map((r, i) => `<tr><td class="mono">${i + 1}</td><td>${esc(r.name)}</td><td class="mono">${r.points}</td></tr>`).join("")}
+      ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>#</th><th>الطالب</th><th>المحافظة</th><th>النقاط</th></tr></thead><tbody>
+        ${rows.map((r, i) => `<tr><td class="mono">${i + 1}</td><td>${esc(r.name)}</td><td class="small">${esc(r.gov || "—")}</td><td class="mono">${r.points}</td></tr>`).join("")}
       </tbody></table></div>` : `<p class="muted small">لا توجد نتائج في الصف ده لسه.</p>`}</div>`;
   }).join("")}</div>`;
 }

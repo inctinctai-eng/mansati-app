@@ -25,7 +25,7 @@ SCHEMA = '''
 create table if not exists users(id integer primary key,role text,name text,phone text unique,parent text,gov text,grade int,pw text,nid_hash text unique,nid_last text,created_at int);
 create table if not exists sessions(token text primary key,user int not null,created int,last_seen int,ua text,ip text,revoked int default 0);
 create index if not exists sessions_user on sessions(user);
-create table if not exists lessons(id integer primary key,grade int,title text,video text,free int);
+create table if not exists lessons(id integer primary key,grade int,title text,video text,free int,days int default 30);
 create table if not exists codes(code text primary key,lesson int,used_by int,used_at int);
 create table if not exists secret(k text primary key,v text);
 create table if not exists discounts(user int primary key,pct int);
@@ -37,7 +37,7 @@ create table if not exists answers(id integer primary key,user int,lesson int,an
 create table if not exists plans(id integer primary key,grade int,title text,price int);
 create table if not exists plan_lessons(plan int,lesson int,primary key(plan,lesson));
 create table if not exists perms(user int primary key,p text);
-create table if not exists exams(lesson int primary key,pass int,q text,src text);
+create table if not exists exams(lesson int primary key,pass int,q text,src text,minutes int default 0,title text);
 create table if not exists attempts(id integer primary key,user int,lesson int,pct int,created_at int,pending int default 0,mcq int default 0,essay_total int default 0,total_marks int default 0);
 create table if not exists essays(id integer primary key,attempt int,user int,lesson int,qindex int,text text,mark int,note text,created_at int,graded_at int);
 create table if not exists parent_reports(id integer primary key,student int,kind text,message text,sent_at int,sent_by int,created_at int);
@@ -64,6 +64,13 @@ def init():
         ecols = {r['name'] for r in c.execute('pragma table_info(exams)')}
         if 'src' not in ecols:
             c.execute('alter table exams add column src text')
+        if 'minutes' not in ecols:
+            c.execute('alter table exams add column minutes integer default 0')
+        if 'title' not in ecols:
+            c.execute('alter table exams add column title text')
+        lcols = {r['name'] for r in c.execute('pragma table_info(lessons)')}
+        if 'days' not in lcols:
+            c.execute('alter table lessons add column days integer default 30')
         ucols = {r['name'] for r in c.execute('pragma table_info(users)')}
         if 'created_at' not in ucols:
             c.execute('alter table users add column created_at integer')
@@ -120,7 +127,7 @@ def rate(key, limit, window):
 PERM_ACTIONS = {
     'decide': 'payments',
     'kick': 'students', 'reset': 'students', 'setpass': 'students', 'grant': 'students', 'discount': 'students',
-    'lesson': 'content', 'delete_lesson': 'content', 'price': 'content', 'exam': 'content', 'homework': 'content',
+    'lesson': 'content', 'delete_lesson': 'content', 'price': 'content', 'exam': 'content', 'homework': 'content', 'days': 'content', 'settings': 'content',
     'mark': 'content', 'pdf': 'content', 'booklet': 'content', 'order': 'content', 'codes': 'content', 'plan': 'content',
     'plan_add': 'content', 'assistant': 'students', 'remove_assistant': 'students', 'numbers': 'content',
 }
@@ -192,7 +199,7 @@ def lessons_for(c, u):
             n, best = c.execute('select count(*),max(pct) from attempts where user=? and lesson=? and pending=0', (u['id'], l['id'])).fetchone()
             waiting = c.execute('select count(*) from attempts where user=? and lesson=? and pending=1', (u['id'], l['id'])).fetchone()[0]
             passed = best is not None and best >= ex['pass']
-            l['exam'] = {'best': best, 'passed': passed, 'left': max(0, 3 - n - waiting), 'waiting': waiting, 'q': []}
+            l['exam'] = {'best': best, 'passed': passed, 'left': max(0, 3 - n - waiting), 'waiting': waiting, 'q': [], 'minutes': ex['minutes'] or 0, 'title': ex['title'] or ''}
             if l['open'] and not passed and n + waiting < 3:
                 l['exam']['q'] = [{'t': q['t'], 'type': q.get('type', 'mcq'), 'o': q.get('o', []), 'p': q.get('p', 1)} for q in json.loads(ex['q'])]
             if (l['open'] or l['wait']) and not passed and l['plan']: blocked[l['plan']] = True
@@ -228,7 +235,7 @@ def exam_text(src, qjson):
 
 def board(c, grade):
     return [dict(r) for r in c.execute("""
-      select u.id,u.name,sum(b) as points from
+      select u.id,u.name,u.gov,sum(b) as points from
         (select user,lesson,max(pct) b from attempts group by user,lesson) a
         join users u on u.id=a.user where u.grade=? group by u.id order by points desc""", (grade,))]
 
@@ -315,7 +322,7 @@ def api(c, path, d, u, ip=''):
         out['numbers'] = r['v'] if r else ''
         out['settings'] = {x['k']: x['v'] for x in c.execute("select k,v from settings where k in ('site_name','teacher_name','subject','vf_cash','instapay')")}
         if staff:
-            out['lessons'] = [dict(r) for r in c.execute('select l.id,l.grade,l.title,l.free,coalesce(p.price,0) price from lessons l left join prices p on p.lesson=l.id order by l.grade,l.id')]
+            out['lessons'] = [dict(r) for r in c.execute('select l.id,l.grade,l.title,l.free,l.days,coalesce(p.price,0) price from lessons l left join prices p on p.lesson=l.id order by l.grade,l.id')]
             out['plans'] = [dict(r) for r in c.execute('select * from plans')]
             out['pays'] = [dict(r) for r in c.execute("select p.id,p.price,p.method,p.sender,p.img_path,u.name,u.phone,coalesce(l.title,n.title) title from pays p join users u on u.id=p.user left join lessons l on l.id=p.lesson left join plans n on n.id=-p.lesson where p.status='pending' order by p.id")]
             out['answers'] = [dict(r) for r in c.execute('select a.id,a.answer,u.name,l.title,h.q from answers a join users u on u.id=a.user join lessons l on l.id=a.lesson join hw h on h.lesson=a.lesson where a.mark is null')]
@@ -343,8 +350,8 @@ def api(c, path, d, u, ip=''):
                 lines += ['واجب %s: %s' % (x['title'], 'مستني التصحيح' if x['mark'] is None else '%s من 100' % x['mark']) for x in marks.get(st['id'], [])]
                 st['report'] = '\n'.join(lines if len(lines) > 1 else lines + ['لسه ماحلش أي امتحان أو واجب'])
                 st['stuck'] = [{'id': x['lesson'], 'title': x['title']} for x in sc if x['pass'] and x['tries'] >= 3 and (x['best'] or 0) < x['pass']]
-            out['board'] = {g: [{'name': r['name'], 'points': r['points']} for r in board(c, g)[:10]] for g in (1, 2, 3)}
-            out['exam_info'] = {r['lesson']: {'pass': r['pass'], 'q': len(parse_exam(r['q'] or '')), 'text': exam_text(r['src'], r['q'])[:4000]} for r in c.execute('select lesson,pass,q,src from exams')}
+            out['board'] = {g: [{'name': r['name'], 'points': r['points'], 'gov': r['gov']} for r in board(c, g)[:10]] for g in (1, 2, 3)}
+            out['exam_info'] = {r['lesson']: {'pass': r['pass'], 'q': len(parse_exam(r['q'] or '')), 'text': exam_text(r['src'], r['q'])[:4000], 'minutes': r['minutes'] or 0, 'title': r['title'] or ''} for r in c.execute('select lesson,pass,q,src,minutes,title from exams')}
             out['codes'] = [dict(r) for r in c.execute("""
                 select cd.code, cd.lesson, cd.used_at, coalesce(l.title,n.title) title, u.name used_name, u.phone used_phone
                 from codes cd left join lessons l on l.id=cd.lesson left join plans n on n.id=-cd.lesson
@@ -366,7 +373,7 @@ def api(c, path, d, u, ip=''):
             out['gov'] = u['gov']
             out['lessons'] = lessons_for(c, u)
             b = board(c, u['grade'])
-            out['top'] = [{'name': r['name'], 'points': r['points']} for r in b[:10]]
+            out['top'] = [{'name': r['name'], 'points': r['points'], 'gov': r['gov']} for r in b[:10]]
             out['rank'] = next((n for n, r in enumerate(b, 1) if r['id'] == u['id']), None)
             out['booklets'] = [dict(r) for r in c.execute('select * from booklets where grade=?', (u['grade'],))]
             out['my_pays'] = [dict(r) for r in c.execute("""
@@ -491,7 +498,7 @@ def api(c, path, d, u, ip=''):
     if path == 'lesson':
         need(s('title') and s('video').startswith('https://') and num('grade') in (1, 2, 3), 'اكتب العنوان ورابط https')
         need(len(s('title')) <= 120, 'العنوان طويل')
-        cur = c.execute('insert into lessons(grade,title,video,free) values(?,?,?,?)', (num('grade'), s('title'), s('video'), int(bool(d.get('free')))))
+        cur = c.execute('insert into lessons(grade,title,video,free,days) values(?,?,?,?,?)', (num('grade'), s('title'), s('video'), int(bool(d.get('free'))), max(1, min(365, num('days') if d.get('days') else 30))))
         audit(c, u, 'lesson.add', cur.lastrowid, s('title'))
         return {'id': cur.lastrowid}
 
@@ -509,6 +516,12 @@ def api(c, path, d, u, ip=''):
         audit(c, u, 'lesson.delete', i)
         return {}
 
+    if path == 'days':
+        need(c.execute('select 1 from lessons where id=?', (num('lesson'),)).fetchone() and 1 <= num('days') <= 365, 'مدة الإتاحة من 1 لـ365 يوم')
+        c.execute('update lessons set days=? where id=?', (num('days'), num('lesson')))
+        audit(c, u, 'lesson.days', num('lesson'), num('days'))
+        return {}
+
     if path == 'price':
         need(c.execute('select 1 from lessons where id=?', (num('lesson'),)).fetchone() and 0 < num('price') < 100000, 'سعر غير صحيح')
         c.execute('insert or replace into prices values(?,?)', (num('lesson'), num('price')))
@@ -518,7 +531,7 @@ def api(c, path, d, u, ip=''):
     if path == 'exam':
         need(c.execute('select 1 from lessons where id=?', (num('lesson'),)).fetchone() and 1 <= num('pass') <= 100, 'درجة النجاح من 1 إلى 100')
         q = parse_exam(s('text'))
-        c.execute('insert or replace into exams(lesson,pass,q,src) values(?,?,?,?)', (num('lesson'), num('pass'), json.dumps(q, ensure_ascii=False), s('text')[:8000]))
+        c.execute('insert or replace into exams(lesson,pass,q,src,minutes,title) values(?,?,?,?,?,?)', (num('lesson'), num('pass'), json.dumps(q, ensure_ascii=False), s('text')[:8000], max(0, min(240, num('minutes') if d.get('minutes') else 0)), s('title')[:120]))
         audit(c, u, 'exam.set', num('lesson'), '%d سؤال' % len(q))
         return {}
 
