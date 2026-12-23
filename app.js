@@ -146,7 +146,7 @@ async function loadItem() {
     let inner = "";
     if (it.kind === "video") {
       inner = `${it.video ? videoEmbed(it.video) : '<div class="empty">الفيديو لسه مش متحدد</div>'}
-        <div class="row" style="gap:8px"><button class="btn btn-primary" onclick="markDone(${it.id})">${it.done ? "شوفته ✓" : "خلصت الجزء ده"}</button>
+        <div class="row" style="gap:8px"><button class="btn btn-primary" onclick="markDone(${it.id}, ${nextItemId(it.id)})">${it.done ? "شوفته ✓" : "خلصت الجزء ده"}</button>
         <a class="btn btn-outline" href="#/lessons">رجوع للحصة</a></div>`;
     } else if (it.kind === "homework" || it.kind === "solution") {
       inner = `<div class="col" style="gap:10px">${(it.hw || []).map((h, i) => `<div class="card col" style="gap:6px">
@@ -163,14 +163,14 @@ async function loadItem() {
         <div class="muted small">${it.questions.length} سؤال${it.score != null ? " • نتيجتك السابقة: " + it.score + "%" : ""}</div>
         ${it.questions.map((q, qi) => `<div class="card col" style="gap:6px">
           <div style="font-weight:600;white-space:pre-wrap">${qi + 1}. ${esc(q.t)}</div>
-          <div class="col" style="gap:4px">${(q.o || []).map((o, oi) => `<div class="small">${oi === q.c ? "✅ " : "• "}${esc(o)}</div>`).join("")}</div>
+          <div class="col" style="gap:4px">${(q.o || []).map((o, oi) => `<div class="small">${oi === q.c ? '<span class="badge ok">صح</span> ' : ""}${esc(o)}</div>`).join("")}</div>
           ${q.e ? `<div class="small muted" style="white-space:pre-wrap">${esc(q.e)}</div>` : ""}
         </div>`).join("")}
         <div class="err">خلصت محاولاتك — شوف جزء الشرح تاني عشان السؤال يرجع لك من جديد</div>
-        <a class="btn btn-outline" href="#/lessons">رجوع للحصة</a></div>`;
+        <div class="row" style="gap:8px">${prevVideoId(it.id) ? `<a class="btn btn-primary btn-sm" href="#/item/${prevVideoId(it.id)}">ارجع للجزء اللي فات</a>` : ""}<a class="btn btn-outline" href="#/lessons">رجوع للحصة</a></div></div>`;
     } else {
       inner = `<div class="col" style="gap:10px">
-        <div class="muted small">${it.questions.length} سؤال${it.score != null ? " • نتيجتك السابقة: " + it.score + "%" : ""}${it.left != null ? " • فاضل لك " + it.left + " محاولة" : ""}</div>
+        <div class="muted small" id="quizHead">${it.questions.length} سؤال${it.score != null ? " • نتيجتك السابقة: " + it.score + "%" : ""}${it.left != null ? " • فاضل لك " + it.left + " محاولة" : ""}</div>
         <div id="quizBox" class="col" style="gap:10px">${it.questions.map((q, qi) => `<div class="card col" style="gap:6px">
           <div style="font-weight:600;white-space:pre-wrap">${qi + 1}. ${esc(q.t)}</div>
           <div class="col" style="gap:4px">${(q.o || []).map((o, oi) => `<label class="row small" style="gap:6px"><input type="radio" name="q${qi}" value="${oi}"> ${esc(o)}</label>`).join("")}</div>
@@ -193,8 +193,8 @@ window.showSolution = (id) => {
     box.innerHTML = h && h.video ? videoEmbed(h.video) : '<span class="muted small">مفيش فيديو حل للسؤال ده</span>';
   }).catch(() => { box.innerHTML = ""; });
 };
-window.markDone = async (id) => {
-  try { await call("item_done", { item: id }); toast("تم"); await reload(); location.hash = "#/lessons"; }
+window.markDone = async (id, next) => {
+  try { await call("item_done", { item: id }); toast("تم"); await reload(); location.hash = next ? "#/item/" + next : "#/lessons"; }
   catch (e) { toast(e.message); }
 };
 window.submitQuiz = async (id, n) => {
@@ -208,10 +208,12 @@ window.submitQuiz = async (id, n) => {
     const r = await call("item_submit", { item: id, answers });
     document.getElementById("quizOut").innerHTML = `<div class="card col" style="gap:8px">
       <h3>نتيجتك: ${r.pct}%</h3>
-      ${(r.details || []).map((d, i) => `<div class="small" style="white-space:pre-wrap">${i + 1}. ${d.ok ? "✅" : "❌"} ${esc(d.q)}${d.ok ? "" : `<br><span class="muted">الصح: ${esc(d.right)}</span>`}${d.e ? `<br><span class="muted">${esc(d.e)}</span>` : ""}</div>`).join("")}
+      ${(r.details || []).map((d, i) => `<div class="small" style="white-space:pre-wrap">${i + 1}. ${d.ok ? '<span class="badge ok">صح</span>' : '<span class="badge err">غلط</span>'} ${esc(d.q)}${d.ok ? "" : `<br><span class="muted">الصح: ${esc(d.right)}</span>`}${d.e ? `<br><span class="muted">${esc(d.e)}</span>` : ""}</div>`).join("")}
       ${r.passed ? "" : r.left > 0 ? `<div class="muted small">فاضل لك ${r.left} محاولة</div>` : `<div class="err">خلصت محاولاتك — شوف جزء الشرح تاني عشان السؤال يرجع لك من جديد</div>`}
-      <div class="row" style="gap:8px"><a class="btn btn-primary btn-sm" href="#/lessons">رجوع للحصة</a></div></div>`;
-    await reload();
+      <div class="row" style="gap:8px">${r.passed && nextItemId(id) ? `<a class="btn btn-primary btn-sm" href="#/item/${nextItemId(id)}">الجزء اللي بعده</a>` : ""}<a class="btn btn-outline btn-sm" href="#/lessons">رجوع للحصة</a></div></div>`;
+    const qh = document.getElementById("quizHead");
+    if (qh && r.left != null) qh.textContent = qh.textContent.replace(/ • فاضل لك \d+ محاولة/, "") + (r.left > 0 ? " • فاضل لك " + r.left + " محاولة" : "");
+    try { H = await call("home"); } catch (e) {}
   } catch (e) { toast(e.message); }
 };
 async function loadReview() {
@@ -462,6 +464,21 @@ window.logout = async () => { try { await call("logout"); } catch {} H = null; t
 /* ---------- student ---------- */
 function itemsFor(lid) {
   return (H.lesson_items || []).filter((x) => Number(x.lesson) === Number(lid)).sort((a, b) => (a.sort || 0) - (b.sort || 0));
+}
+function nextItemId(id) {
+  const it = (H.lesson_items || []).find((x) => Number(x.id) === Number(id));
+  if (!it) return 0;
+  const sib = (H.lesson_items || []).filter((x) => Number(x.lesson) === Number(it.lesson)).sort((a, b) => (a.sort || 0) - (b.sort || 0));
+  const i = sib.findIndex((x) => Number(x.id) === Number(it.id));
+  return i >= 0 && sib[i + 1] ? Number(sib[i + 1].id) : 0;
+}
+function prevVideoId(id) {
+  const it = (H.lesson_items || []).find((x) => Number(x.id) === Number(id));
+  if (!it) return 0;
+  const sib = (H.lesson_items || []).filter((x) => Number(x.lesson) === Number(it.lesson)).sort((a, b) => (a.sort || 0) - (b.sort || 0));
+  const i = sib.findIndex((x) => Number(x.id) === Number(it.id));
+  for (let k = i - 1; k >= 0; k--) if (sib[k].kind === "video") return Number(sib[k].id);
+  return 0;
 }
 function itemsListHtml(lid) {
   const its = itemsFor(lid);
