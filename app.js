@@ -412,8 +412,15 @@ function studentView(hash) {
     </tbody></table></div></div>`, "#/board");
   }
   if (hash.startsWith("#/booklets")) {
-    return studentShell(`<h1>المذكرات المطبوعة</h1><div class="grid g2">${(H.booklets || []).map((b) => `<div class="card col"><h3>${esc(b.title)}</h3>
-      <strong class="mono">${money(b.price)}</strong><button class="btn btn-primary btn-sm" onclick="orderBooklet(${b.id})">اطلب المذكرة</button></div>`).join("") || '<div class="empty">لا توجد مذكرات</div>'}</div>
+    const pdfs = (H.lessons || []).filter((l) => l.pdf);
+    return studentShell(`<h1>الملازم والمذكرات</h1>
+      <div class="card col"><h3>ملازم الحصص (PDF)</h3>
+        <p class="muted small">ملزمة كل حصة بتتحمل من هنا على طول بعد ما الحصة تتفتح لك — مش محتاجة توصيل.</p>
+        <div class="list">${pdfs.map((l) => `<div class="item"><span class="grow">${esc(l.title)}</span><button class="btn btn-outline btn-sm" onclick="getPdf(${l.id})">تحميل PDF</button></div>`).join("") || '<p class="muted small">مفيش ملازم PDF مرفوعة على حصصك لسه.</p>'}</div></div>
+      <h2>المذكرات المطبوعة (بتوصيل)</h2>
+      <p class="muted small">دي مذكرات ورقية بتتطبع وبتتوصلك، سعرها منفصل عن الاشتراك.</p>
+      <div class="grid g2">${(H.booklets || []).map((b) => `<div class="card col"><h3>${esc(b.title)}</h3>
+      <strong class="mono">${money(b.price)}</strong><button class="btn btn-primary btn-sm" onclick="orderBooklet(${b.id})">اطلب المذكرة</button></div>`).join("") || '<div class="empty">لا توجد مذكرات مطبوعة</div>'}</div>
       <h2>طلباتي</h2><div class="list">${(H.orders || []).map((o) => `<div class="item"><span class="grow">${esc(o.title)}</span><span class="badge">${({ new: "تم الطلب", shipped: "في الطريق", delivered: "وصلت" })[o.status] || o.status}</span></div>`).join("") || '<p class="muted small">لا توجد طلبات</p>'}</div>`, "#/booklets");
   }
   if (hash.startsWith("#/course/")) {
