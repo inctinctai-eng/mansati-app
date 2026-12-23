@@ -140,3 +140,21 @@ html.dark .chip.active{color:#003733}
 
 /* اختيار ملفات عربي */
 .hidden-file{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+
+/* الرئيسية التعريفية */
+.hero-land{display:grid;grid-template-columns:1.2fr .8fr;gap:20px;align-items:center;background:linear-gradient(135deg,var(--teal),var(--teal-strong));color:#fff;border-radius:20px;padding:26px}
+.hero-land .hero-copy{display:flex;flex-direction:column;gap:10px}
+.hero-land h1{font-size:30px;margin:0}
+.hero-land .hero-tag{font-size:18px;font-weight:700;margin:0}
+.hero-land .muted{color:rgba(255,255,255,.85)}
+.hero-photo img{width:100%;max-height:320px;object-fit:cover;border-radius:16px;display:block}
+.why-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.why-card{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--outline);border-radius:14px;padding:14px;background:var(--surface-2)}
+.why-num{width:30px;height:30px;flex:0 0 30px;border-radius:50%;background:var(--teal);color:#fff;display:grid;place-items:center;font-weight:700}
+.player-video{width:100%;border-radius:12px;background:#000}
+@media (max-width:720px){
+  .hero-land{grid-template-columns:1fr;padding:20px}
+  .hero-land h1{font-size:24px}
+  .why-grid{grid-template-columns:1fr}
+  .hero-photo img{max-height:240px}
+}

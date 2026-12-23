@@ -13,6 +13,7 @@ const collectingOpen = () => {
 };
 const dOnly = (s) => (s ? new Date(s).toLocaleDateString("ar-EG", { day: "numeric", month: "long" }) : "—");
 let H = null;      // home payload
+let PUB = null;    // public landing payload
 let TAB = "payments";
 const S = { name: "منصتي", teacher: "المدرس", numbers: "" };
 function arPlural(n, one, two, many) { return n === 1 ? one : n === 2 ? two : (n >= 3 && n <= 10 ? many : one); }
@@ -70,13 +71,37 @@ function render() {
 function paint(html) { $("#app").innerHTML = html; window.scrollTo(0, 0); if (document.getElementById("resultsBox")) loadResults(); }
 
 /* ---------- public ---------- */
+function videoEmbed(u) {
+  const url = String(u || "");
+  const yt = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/);
+  if (yt) return `<div class="player"><iframe src="https://www.youtube.com/embed/${yt[1]}" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>`;
+  return `<video class="player-video" src="${esc(url)}" controls playsinline></video>`;
+}
+window.closeIntro = () => { const m = document.getElementById("intro"); if (m) m.remove(); };
 function publicView() {
-  return `${topbar()}<main><div class="container col" style="max-width:520px">
-    <div class="hero" style="padding:28px;border-radius:18px">
-      <h1 style="font-size:24px">${esc(S.name)} — منصة تعليمية</h1>
-      <p>حصص مسجلة، ملازم، امتحانات بعد كل حصة، ومتابعة لولي الأمر.</p>
-    </div>
-    <div class="card col">
+  const P = PUB || {};
+  const name = P.name || S.name, teacher = P.teacher || "المدرس";
+  const why = P.why || [];
+  const mark = P.logo ? `<img class="logo-img" src="${esc(P.logo)}" alt="">` : `<span class="logo">م</span>`;
+  return `<header class="top"><div class="container"><a class="brand" href="#/">${mark}<span>${esc(name)}</span></a><div class="spacer"></div><button class="btn btn-ghost btn-sm" onclick="theme()">☾</button></div></header>
+  <main><div class="container col" style="max-width:980px;gap:18px">
+    <section class="hero-land">
+      <div class="hero-copy">
+        <div class="muted small">${esc(P.subject || "الفيزياء")} — الثانوية العامة</div>
+        <h1>${esc(teacher)}</h1>
+        <p class="hero-tag">${esc(P.tagline || "")}</p>
+        <p class="muted">${esc(P.sub || "")}</p>
+        <a class="btn btn-primary btn-block" href="#signup" onclick="document.getElementById('signup').scrollIntoView({behavior:'smooth'});return false;">سجل وخد أول خطوة</a>
+      </div>
+      ${P.photo ? `<div class="hero-photo"><img src="${esc(P.photo)}" alt="${esc(teacher)}"></div>` : ""}
+    </section>
+    ${P.about ? `<section class="card col"><h2>عن ${esc(name)}</h2><p class="muted" style="white-space:pre-wrap;line-height:1.9">${esc(P.about)}</p></section>` : ""}
+    ${why.length ? `<section class="card col"><h2>ليه منصتنا؟</h2><div class="why-grid">${why.map((c, i) => `<div class="why-card"><div class="why-num">${i + 1}</div><div><strong>${esc(c.t || "")}</strong><p class="muted small">${esc(c.x || "")}</p></div></div>`).join("")}</div></section>` : ""}
+    ${(P.video_on && P.video) ? `<div class="modal" id="intro"><div class="card col" style="max-width:820px;width:100%">
+      <div class="row between"><h3>فيديو تعريفي</h3><button class="btn btn-ghost btn-sm" onclick="closeIntro()">✕</button></div>
+      ${videoEmbed(P.video)}
+    </div></div>` : ""}
+    <div class="card col" id="login">
       <h2>تسجيل الدخول</h2>
       <div id="msg"></div>
       <label class="field"><span>رقم الموبايل</span><input class="input mono" id="phone" inputmode="tel" placeholder="01xxxxxxxxx"></label>
@@ -124,7 +149,7 @@ window.doRegister = async () => {
     await loadHome(); toast("تم إنشاء الحساب"); render();
   } catch (e) { $("#smsg").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
 };
-window.logout = async () => { try { await call("logout"); } catch {} H = null; location.hash = "#/"; render(); };
+window.logout = async () => { try { await call("logout"); } catch {} H = null; try { PUB = await call("pub"); } catch {} location.hash = "#/"; render(); };
 
 /* ---------- student ---------- */
 function player(l) {
@@ -413,6 +438,7 @@ async function loadHome() { H = await call("home"); }
 window.addEventListener("hashchange", render);
 (async () => {
   try { H = await call("home"); } catch { H = null; }
+  if (!H) { try { PUB = await call("pub"); } catch { PUB = null; } }
   render();
 })();
 
@@ -551,6 +577,19 @@ function settingsTab() {
       <p class="muted small">الأرقام دي اللي بتظهر للطالب في صفحة الشراء.</p>
       <label class="field"><span>الأرقام (فودافون كاش / إنستاباي)</span><textarea class="input" id="s_numbers" rows="3">${esc(H.numbers || "")}</textarea></label>
       <button class="btn btn-primary" onclick="saveNumbers()">حفظ الأرقام</button></div>
+    <div class="card col"><h3>الصفحة الرئيسية</h3>
+      <p class="muted small">كل اللي هنا بيظهر للي داخل الموقع أول مرة. سيب أي خانة فاضية وهيختفي جزءها من الصفحة.</p>
+      <label class="field"><span>الجملة التعريفية (تحت اسم المدرس)</span><input class="input" id="st_tag" value="${esc(S2.hero_tagline || "")}"></label>
+      <label class="field"><span>سطر تحت الجملة</span><input class="input" id="st_sub" value="${esc(S2.hero_sub || "")}"></label>
+      <label class="field"><span>نبذة عن المنصة</span><textarea class="input" id="st_about" rows="4">${esc(S2.about_text || "")}</textarea></label>
+      <label class="field"><span>كروت «ليه منصتنا؟» — كل سطر: العنوان | النص</span><textarea class="input" id="st_why" rows="5">${esc(whyText(S2.why_cards))}</textarea></label>
+      <label class="field"><span>صورة المدرس</span>${filePick("hero_photo", "image/png,image/jpeg,image/webp")}</label>
+      ${S2.hero_photo ? `<img class="logo-preview" src="${esc(S2.hero_photo)}" alt="">` : ""}
+      <button class="btn btn-outline" onclick="saveHeroPhoto()">حفظ الصورة</button>
+      <label class="field"><span>لينك الفيديو التعريفي (يوتيوب أو mp4)</span><input class="input mono" id="st_video" value="${esc(S2.video_url || "")}"></label>
+      <label class="row small" style="gap:6px"><input type="checkbox" id="st_video_on" ${S2.video_on === "1" ? "checked" : ""}> الفيديو التعريفي يشتغل قبل المنصة</label>
+      <button class="btn btn-primary" onclick="saveLanding()">حفظ الرئيسية</button>
+      <div id="stlmsg"></div></div>
     <div class="card col"><h3>شعار المنصة</h3>
       <p class="muted small">PNG أو JPG أو WebP، أقصى حجم 200 كيلوبايت. الشعار بيتخزن جوه قاعدة البيانات، فبيفضل زي ما هو بعد أي تحديث للسيرفر.</p>
       ${H.logo ? `<img class="logo-preview" src="${esc(H.logo)}" alt="الشعار الحالي">` : '<div class="muted small">مفيش شعار مرفوع دلوقتي — بيتعرض حرف «م» بدلًا منه.</div>'}
@@ -595,6 +634,36 @@ window.saveLogo = async () => {
 };
 window.clearLogo = async () => {
   try { await call("logo", { data: "" }); toast("تمت إزالة الشعار"); await reload(); } catch (e) { toast(e.message); }
+};
+function whyText(raw) {
+  try {
+    const arr = JSON.parse(raw || "[]");
+    return (Array.isArray(arr) ? arr : []).map((c) => (c.t || "") + " | " + (c.x || "")).join("\n");
+  } catch { return ""; }
+}
+window.saveLanding = async () => {
+  const why = $("#st_why").value.split("\n").map((line) => {
+    const i = line.indexOf("|");
+    return i < 0 ? { t: line.trim(), x: "" } : { t: line.slice(0, i).trim(), x: line.slice(i + 1).trim() };
+  }).filter((c) => c.t);
+  try {
+    await call("settings", { hero_tagline: $("#st_tag").value, hero_sub: $("#st_sub").value,
+      about_text: $("#st_about").value, video_url: $("#st_video").value,
+      video_on: $("#st_video_on").checked ? "1" : "", why_cards: why });
+    toast("تم حفظ الرئيسية"); await reload();
+  } catch (e) { $("#stlmsg").innerHTML = '<div class="err">' + esc(e.message) + "</div>"; }
+};
+window.saveHeroPhoto = async () => {
+  const f = ($("#hero_photo").files || [])[0];
+  const box = $("#stlmsg");
+  if (!f) { box.innerHTML = '<div class="err">اختار صورة الأول</div>'; return; }
+  if (!["image/png", "image/jpeg", "image/webp"].includes(f.type)) { box.innerHTML = '<div class="err">الصورة لازم تكون PNG أو JPG أو WebP</div>'; return; }
+  if (f.size > 400 * 1024) { box.innerHTML = '<div class="err">أقصى حجم 400 كيلوبايت</div>'; return; }
+  let data = "";
+  try { data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(new Error("مش قادر أقرا الصورة")); r.readAsDataURL(f); }); }
+  catch (e) { box.innerHTML = '<div class="err">' + esc(e.message) + "</div>"; return; }
+  try { await call("hero_photo", { data }); toast("تم حفظ الصورة"); await reload(); }
+  catch (e) { box.innerHTML = '<div class="err">' + esc(e.message) + "</div>"; }
 };
 window.saveNumbers = async () => { try { await call("numbers", { numbers: $("#s_numbers").value }); toast("تم الحفظ"); await reload(); } catch (e) { toast(e.message); } };
 window.changeTeacherPass = async () => {
@@ -751,6 +820,7 @@ async function loadHome() { H = await call("home"); }
 window.addEventListener("hashchange", render);
 (async () => {
   try { H = await call("home"); } catch { H = null; }
+  if (!H) { try { PUB = await call("pub"); } catch { PUB = null; } }
   render();
 })();
 

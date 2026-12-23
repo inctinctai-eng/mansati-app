@@ -9,7 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get('DB', os.path.join(HERE, 'data.db'))
 FILES = os.environ.get('FILES', os.path.join(HERE, 'files'))
 SESSION_DAYS = 30
-MAX_BODY = {'/api/pay': 3_000_000, '/api/pdf': 8_000_000, '/api/logo': 500_000}
+MAX_BODY = {'/api/pay': 3_000_000, '/api/pdf': 8_000_000, '/api/logo': 500_000, '/api/hero_photo': 900_000}
 DEFAULT_MAX = 20_000
 
 def db():
@@ -175,7 +175,7 @@ PERM_ACTIONS = {
     'lesson': 'content', 'delete_lesson': 'content', 'price': 'content', 'exam': 'content', 'homework': 'content', 'days': 'content', 'settings': 'content',
     'mark': 'content', 'pdf': 'content', 'booklet': 'content', 'order': 'content', 'codes': 'content', 'plan': 'content',
     'plan_add': 'content', 'assistant': 'students', 'remove_assistant': 'students', 'numbers': 'content',
-    'logo': 'content', 'course_save': 'content',
+    'logo': 'content', 'course_save': 'content', 'hero_photo': 'content',
 }
 TEACHER_ONLY = {'apikey', 'chat', 'approve'}
 
@@ -362,6 +362,20 @@ def api(c, path, d, u, ip=''):
             c.execute('update sessions set revoked=1 where user=? and token<>?', (r['id'], tok))
         return {'_token': tok}
 
+    if path == 'pub':
+        st = {x['k']: x['v'] for x in c.execute('select k,v from settings')}
+        try:
+            why = json.loads(st.get('why_cards') or '[]')
+        except Exception:
+            why = []
+        return {'name': st.get('site_name') or 'منصتي', 'logo': st.get('logo') or '',
+                'photo': st.get('hero_photo') or '', 'teacher': st.get('teacher_name') or 'المدرس',
+                'subject': st.get('subject') or 'الفيزياء',
+                'tagline': st.get('hero_tagline') or 'رحلتك بتبدأ هنا — خُد أول خطوة وأنت واثق',
+                'sub': st.get('hero_sub') or 'حصص مسجلة، ملازم، امتحانات بعد كل حصة، ومتابعة ولي الأمر.',
+                'about': st.get('about_text') or '', 'why': why if isinstance(why, list) else [],
+                'video': st.get('video_url') or '', 'video_on': st.get('video_on') == '1'}
+
     need(u, 'سجّل الدخول', 401)
 
     if path == 'logout':
@@ -392,7 +406,7 @@ def api(c, path, d, u, ip=''):
         out = {'name': u['name'], 'role': u['role'], 'perms': sorted(perms_of(c, u)) if staff else []}
         r = c.execute("select v from settings where k='numbers'").fetchone()
         out['numbers'] = r['v'] if r else ''
-        out['settings'] = {x['k']: x['v'] for x in c.execute("select k,v from settings where k in ('site_name','teacher_name','subject','vf_cash','instapay','logo')")}
+        out['settings'] = {x['k']: x['v'] for x in c.execute("select k,v from settings where k in ('site_name','teacher_name','subject','vf_cash','instapay','logo','hero_photo','hero_tagline','hero_sub','about_text','why_cards','video_url','video_on')")}
         out['logo'] = out['settings'].get('logo', '')
         if staff:
             out['lessons'] = [dict(r) for r in c.execute('select l.id,l.grade,l.title,l.free,l.days,coalesce(p.price,0) price from lessons l left join prices p on p.lesson=l.id order by l.grade,l.id')]
@@ -838,6 +852,22 @@ def api(c, path, d, u, ip=''):
         c.execute("insert or replace into settings values('numbers',?)", (s('numbers')[:200],))
         return {}
 
+    if path == 'hero_photo':
+        data = str(d.get('data') or '')
+        if not data:
+            c.execute("delete from settings where k='hero_photo'")
+            audit(c, u, 'settings.hero.clear')
+            return {'photo': ''}
+        m = re.fullmatch(r'data:image/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)', data)
+        need(m, 'الصورة لازم تكون PNG أو JPG أو WebP')
+        raw = base64.b64decode(m.group(2) + '=' * (-len(m.group(2)) % 4))
+        need(len(raw) <= 400 * 1024, 'حجم الصورة أكبر من 400 كيلوبايت')
+        kind = 'png' if raw[:8] == b'\x89PNG\r\n\x1a\n' else ('jpeg' if raw[:3] == b'\xff\xd8\xff' else ('webp' if raw[:4] == b'RIFF' and raw[8:12] == b'WEBP' else ''))
+        need(kind and kind == m.group(1).replace('jpg', 'jpeg'), 'الملف مش صورة صحيحة من النوع المدعوم')
+        c.execute("insert or replace into settings values('hero_photo',?)", (data,))
+        audit(c, u, 'settings.hero')
+        return {'photo': data}
+
     if path == 'logo':
         data = str(d.get('data') or '')
         if not data:
@@ -858,10 +888,16 @@ def api(c, path, d, u, ip=''):
         return {'logo': data}
 
     if path == 'settings':
-        allow = ('site_name', 'teacher_name', 'subject', 'vf_cash', 'instapay', 'numbers')
+        allow = ('site_name', 'teacher_name', 'subject', 'vf_cash', 'instapay', 'numbers',
+                 'hero_tagline', 'hero_sub', 'about_text', 'video_url', 'video_on')
         for k in allow:
             if k in d:
-                c.execute('insert or replace into settings values(?,?)', (k, str(d.get(k) or '')[:200]))
+                c.execute('insert or replace into settings values(?,?)', (k, str(d.get(k) or '')[:400]))
+        if 'why_cards' in d:
+            cards = d.get('why_cards')
+            if isinstance(cards, list):
+                cards = [{'t': str(x.get('t') or '')[:80], 'x': str(x.get('x') or '')[:300]} for x in cards[:8] if str(x.get('t') or '').strip()]
+                c.execute('insert or replace into settings values(?,?)', ('why_cards', json.dumps(cards, ensure_ascii=False)[:4000]))
         audit(c, u, 'settings.save')
         return {}
 
