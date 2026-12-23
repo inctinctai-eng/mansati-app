@@ -68,7 +68,26 @@ function render() {
   if (H.role === "student") return paint(studentView(hash));
   return paint(adminView(hash));
 }
-function paint(html) { $("#app").innerHTML = html; window.scrollTo(0, 0); if (document.getElementById("resultsBox")) loadResults(); }
+function paint(html) { $("#app").innerHTML = html; window.scrollTo(0, 0); if (document.getElementById("resultsBox")) loadResults(); if (document.getElementById("mistakesBox")) loadMistakes(); }
+async function loadMistakes() {
+  const box = document.getElementById("mistakesBox");
+  if (!box) return;
+  try {
+    const r = await call("mistakes", {});
+    const list = r.mistakes || [];
+    if (!list.length) { box.innerHTML = '<div class="empty">مفيش أخطاء مسجلة — يا إما لسه ماحلّتش امتحانات، يا إما كل إجاباتك صح.</div>'; return; }
+    const byLesson = {};
+    list.forEach((m) => { (byLesson[m.title] = byLesson[m.title] || []).push(m); });
+    box.innerHTML = Object.keys(byLesson).map((title) => `<section class="card col"><h2>${esc(title)}</h2>
+      <div class="col" style="gap:10px">${byLesson[title].map((m) => `<div class="card flat col" style="gap:6px">
+        <div style="white-space:pre-wrap;font-weight:600">${esc(m.question)}</div>
+        ${m.type === "mcq"
+          ? `<div class="small">إجابتك: <span style="color:var(--error)">${esc(m.mine || "مفيش")}</span></div>
+             <div class="small">الصح: <span style="color:var(--success)">${esc(m.right)}</span></div>`
+          : `<div class="small">إجابتك المقالية: <span class="muted">${esc((m.chosen || "").slice(0, 300))}</span></div>`}
+      </div>`).join("")}</div></section>`).join("");
+  } catch (e) { box.innerHTML = '<div class="err">' + esc(e.message) + "</div>"; }
+}
 
 /* ---------- public ---------- */
 function videoEmbed(u) {
@@ -249,6 +268,11 @@ function studentView(hash) {
       ${cta}
     </div>`, "#/lessons");
   }
+  if (hash.startsWith("#/mistakes")) {
+    return studentShell(`<div class="col" style="gap:14px"><h1>أخطائي</h1>
+      <p class="muted small">كل سؤال غلطت فيه في أي امتحان، بالإجابة الصح. بيتجمع تلقائي من امتحاناتك.</p>
+      <div id="mistakesBox"><div class="empty">جارٍ التحميل…</div></div></div>`, "#/");
+  }
   if (hash.startsWith("#/ask")) {
     const qs = H.questions || [];
     const mine = (H.lessons || []).filter((l) => l.open);
@@ -428,6 +452,8 @@ function studentView(hash) {
     <div class="grid g3"><div class="stat"><div class="k">${open}</div><div class="l">حصص متاحة</div></div>
       <div class="stat"><div class="k">${H.rank ? `<span dir="ltr">#${H.rank}</span>` : "—"}</div><div class="l">ترتيبك</div></div>
       <div class="stat"><div class="k">${(H.courses || []).filter((c) => c.kind !== "lesson").length}</div><div class="l">كورسات</div></div></div>
+    <div class="card col"><div class="row between"><h3>أخطائي</h3><a class="btn btn-outline btn-sm" href="#/mistakes">راجع أخطائك</a></div>
+      <p class="muted small">كل سؤال غلطت فيه في أي امتحان، بالإجابة الصح.</p></div>
     <div class="card col"><div class="row between"><h3>دعم علمي</h3><a class="btn btn-outline btn-sm" href="#/ask">ابعت سؤالك</a></div>
       <p class="muted small">سؤال في أي حاجة مش فاهمها — اكتبه (وصورة لو تحب) والمدرس بيرد عليك هنا.</p></div>
     <div class="card col"><div class="row between"><h3>تفعيل كود</h3></div>

@@ -40,6 +40,7 @@ create table if not exists courses(id integer primary key,grade int,title text,k
 create table if not exists course_lessons(course int,lesson int,primary key(course,lesson));
 create table if not exists contacts(id integer primary key,grp text,title text,dsc text,icon text,url text,sort int default 0,hidden int default 0);
 create table if not exists questions(id integer primary key,user int,grade int,lesson int,body text,img_path text,answer text,answered_by int,answered_at int,created_at int);
+create table if not exists attempt_answers(id integer primary key,attempt int,user int,lesson int,qindex int,chosen text,ok int,type text);
 create table if not exists perms(user int primary key,p text);
 create table if not exists exams(lesson int primary key,pass int,q text,src text,minutes int default 0,title text);
 create table if not exists attempts(id integer primary key,user int,lesson int,pct int,created_at int,pending int default 0,mcq int default 0,essay_total int default 0,total_marks int default 0);
@@ -618,6 +619,17 @@ def api(c, path, d, u, ip=''):
         pct = round(100 * mcq / tm) if tm else 0
         cur = c.execute('insert into attempts(user,lesson,pct,created_at,pending,mcq,essay_total,total_marks) values(?,?,?,?,?,?,?,?)',
                         (u['id'], l['id'], pct, int(time.time()), 1 if essays else 0, mcq, 0, tm))
+        try:
+            for i, x in enumerate(q):
+                if x.get('type') == 'essay':
+                    c.execute('insert into attempt_answers(attempt,user,lesson,qindex,chosen,ok,type) values(?,?,?,?,?,?,?)',
+                              (cur.lastrowid, u['id'], l['id'], i, s('q%d' % i)[:500], None, 'essay'))
+                else:
+                    pick = s('q%d' % i)
+                    c.execute('insert into attempt_answers(attempt,user,lesson,qindex,chosen,ok,type) values(?,?,?,?,?,?,?)',
+                              (cur.lastrowid, u['id'], l['id'], i, pick[:200], 1 if pick == str(x.get('c')) else 0, 'mcq'))
+        except Exception:
+            pass
         for i, txt in essays:
             c.execute('insert into essays(attempt,user,lesson,qindex,text,created_at) values(?,?,?,?,?,?)',
                       (cur.lastrowid, u['id'], l['id'], i, txt, int(time.time())))
@@ -654,6 +666,35 @@ def api(c, path, d, u, ip=''):
                   (u['id'], item['id'], price, s('method'), s('sender'), rel, int(time.time()), item.get('course')))
         audit(c, u, 'pay.request', item['id'], '%s %s' % (price, s('method')))
         return {}
+
+    if path == 'mistakes' and not staff:
+        rows = []
+        exams = {}
+        for r in c.execute('''select aa.*, l.title, a.created_at, a.pct from attempt_answers aa
+            join attempts a on a.id=aa.attempt join lessons l on l.id=aa.lesson
+            where aa.user=? order by aa.attempt desc, aa.qindex''', (u['id'],)):
+            d = dict(r)
+            if d['lesson'] not in exams:
+                ex = c.execute('select q from exams where lesson=?', (d['lesson'],)).fetchone()
+                try:
+                    exams[d['lesson']] = json.loads(ex['q']) if ex and ex['q'] else []
+                except Exception:
+                    exams[d['lesson']] = []
+            qs = exams.get(d['lesson']) or []
+            q = qs[d['qindex']] if d['qindex'] < len(qs) else None
+            if not q:
+                continue
+            d['question'] = q.get('t', '')
+            d['type'] = q.get('type', 'mcq')
+            if d['type'] == 'mcq':
+                opts = q.get('o') or []
+                d['right'] = opts[q.get('c', 0)] if 0 <= q.get('c', 0) < len(opts) else ''
+                ch = str(d.get('chosen') or '')
+                d['mine'] = opts[int(ch)] if ch.isdigit() and int(ch) < len(opts) else ch
+                if d.get('ok'):
+                    continue
+            rows.append(d)
+        return {'mistakes': rows[:200]}
 
     if path == 'ask' and not staff:
         rate('ask:%d' % u['id'], 10, 3600)
