@@ -251,7 +251,7 @@ TEACHER_ONLY = {'apikey', 'chat', 'approve'}
 # أعمال الأدمن بس: شكل المنصة ونصوصها وأرقام الدفع والحسابات
 ADMIN_ONLY = {'settings', 'numbers', 'logo', 'hero_photo', 'contact_save', 'contact_del', 'apikey',
               'assistant', 'remove_assistant', 'setpass', 'kick', 'discount', 'grant', 'reset', 'decide',
-              'pay_methods', 'accent', 'reopen_lesson', 'open_limit'}
+              'pay_methods', 'accent', 'reopen_lesson', 'open_limit', 'staff_add'}
 
 def perms_of(c, u):
     if u['role'] == 'admin':
@@ -1322,6 +1322,17 @@ def api(c, path, d, u, ip=''):
         c.execute('update sessions set revoked=1 where user=?', (num('id'),))
         audit(c, u, 'student.setpass', num('id'))
         return {}
+
+    if path == 'staff_add':
+        need(s('name') and len(s('name')) <= 60, 'اكتب الاسم')
+        need(PHONE_RE.fullmatch(s('phone')), 'رقم الموبايل غير صحيح')
+        need(len(s('password')) >= 8, 'كلمة المرور 8 حروف على الأقل')
+        role = 'teacher' if s('role') == 'teacher' else 'assistant'
+        need(not c.execute('select 1 from users where phone=?', (s('phone'),)).fetchone(), 'الرقم مستخدم قبل كده')
+        cur = c.execute("insert into users(role,name,phone,pw,created_at) values(?,?,?,?,?)",
+                        (role, s('name')[:60], s('phone'), pw(s('password')), int(time.time())))
+        audit(c, u, 'staff.add', cur.lastrowid, role + ' ' + s('name')[:30])
+        return {'id': cur.lastrowid, 'role': role}
 
     if path == 'kick':
         c.execute("update sessions set revoked=1 where user=(select id from users where id=? and role='student')", (num('id'),))
