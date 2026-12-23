@@ -337,6 +337,12 @@ def api(c, path, d, u, ip=''):
             out['top'] = [{'name': r['name'], 'points': r['points']} for r in b[:10]]
             out['rank'] = next((n for n, r in enumerate(b, 1) if r['id'] == u['id']), None)
             out['booklets'] = [dict(r) for r in c.execute('select * from booklets where grade=?', (u['grade'],))]
+            out['my_pays'] = [dict(r) for r in c.execute("""
+                select p.id,p.price,p.method,p.status,p.created_at,
+                       coalesce(l.title,n.title) title,
+                       (select count(*) from plan_lessons x where x.plan=-p.lesson) lessons
+                from pays p left join lessons l on l.id=p.lesson left join plans n on n.id=-p.lesson
+                where p.user=? order by p.id desc limit 20""", (u['id'],))]
             out['orders'] = [dict(r) for r in c.execute('select b.title,o.status from orders o join booklets b on b.id=o.booklet where o.user=?', (u['id'],))]
             out['plans'] = [dict(r) for r in c.execute("""select n.*,(select count(*) from plan_lessons where plan=n.id) count,
                 coalesce((select 'approved' from codes where used_by=:u and lesson=-n.id),(select status from pays where user=:u and lesson=-n.id and status!='rejected')) state
@@ -421,7 +427,7 @@ def api(c, path, d, u, ip=''):
         else:
             item = next((x for x in lessons_for(c, u) if x['id'] == num('lesson')), None)
             need(item and item['price'] and not item['open'] and not item['wait'] and not item['pending'], 'الحصة غير متاحة للدفع')
-        need(s('method') in ('InstaPay', 'Vodafone Cash'), 'اختار وسيلة دفع')
+        need(s('method') in ('InstaPay', 'Vodafone Cash', 'Fawry'), 'اختار وسيلة دفع')
         need(5 <= len(s('sender')) <= 50, 'اكتب الرقم أو الحساب المحول منه')
         m = re.fullmatch(r'data:image/(png|jpeg);base64,([A-Za-z0-9+/=]+)', s('img'))
         need(m and len(s('img')) < 2_800_000, 'ارفع صورة PNG أو JPG أقل من 2 ميجا')

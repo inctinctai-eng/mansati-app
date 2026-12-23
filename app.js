@@ -138,17 +138,64 @@ function studentView(hash) {
         <div class="muted small">${l.free ? "مجاني • " : ""}${l.open ? "مفتوحة" : l.wait ? "مغلقة — انجح في امتحان الحصة السابقة" : "تحتاج دفع أو كود"}</div></div>
         ${l.open ? `<a class="btn btn-primary btn-sm" href="#/lesson/${l.id}">مشاهدة</a>` : l.price ? `<a class="btn btn-amber btn-sm" href="#/buy/${l.id}">ادفع ${money(l.price)}</a>` : '<span class="badge warn">مغلقة</span>'}</div>`).join("") || '<div class="empty">لا توجد حصص</div>'}</div></div>`, "#/lessons");
   }
+  if (hash.startsWith("#/lesson/")) {
+    const id = Number(hash.split("/")[2]);
+    const l = (H.lessons || []).find((x) => x.id === id);
+    if (!l) return studentShell(`<div class="empty">الحصة غير موجودة</div>`, "#/lessons");
+    if (!l.open) return studentShell(`<div class="col"><h1>${esc(l.title)}</h1><div class="empty">الحصة مقفولة — محتاجة دفع أو كود، أو انجح في امتحان الحصة اللي قبلها</div>
+      ${l.price ? `<a class="btn btn-amber" href="#/buy/${l.id}">ادفع ${money(l.price)}</a>` : ""}<a class="btn btn-outline" href="#/lessons">رجوع للحصص</a></div>`, "#/lessons");
+    const ex = l.exam || {};
+    const cta = ex.passed ? `<div class="okbox">نجحت في امتحان الحصة بنسبة ${ex.best}%</div>`
+      : ex.q && ex.q.length ? `<button class="btn btn-primary btn-block" onclick="takeExam(${l.id})">الانتقال إلى امتحان الحصة${ex.left != null ? " (" + ex.left + " محاولات)" : ""}</button>`
+      : `<div class="muted small">مفيش امتحان على الحصة دي.</div>`;
+    const hw = l.hw ? (l.hw.done
+      ? `<div class="item"><span class="grow">واجب الحصة</span><span class="badge ${l.hw.done.mark == null ? "warn" : "ok"}">${l.hw.done.mark == null ? "مستني التصحيح" : l.hw.done.mark + "/100"}</span></div>`
+      : `<div class="item"><span class="grow">واجب الحصة</span><button class="btn btn-outline btn-sm" onclick="doHomework(${l.id})">حل الواجب</button></div>`) : "";
+    return studentShell(`<div class="col">
+      <div class="row between wrap"><h1>${esc(l.title)}</h1><a class="btn btn-outline btn-sm" href="#/lessons">→ رجوع</a></div>
+      ${player(l)}
+      <div class="card col"><h3>مرفقات الحصة</h3>
+        ${l.pdf ? `<div class="item"><span class="grow">ملزمة الحصة (PDF)</span><button class="btn btn-outline btn-sm" onclick="getPdf(${l.id})">تحميل</button></div>` : `<p class="muted small">مفيش مرفقات على الحصة دي.</p>`}
+        ${hw}
+      </div>
+      ${cta}
+    </div>`, "#/lessons");
+  }
   if (hash.startsWith("#/buy/")) {
     const id = Number(hash.split("/")[2]);
     const l = (H.lessons || []).find((x) => x.id === id) || {};
+    const plans = (H.plans || []).filter((p) => p.state !== "approved");
+    const pays = H.my_pays || [];
+    const statusMap = { pending: ["قيد المراجعة", "warn"], approved: ["مقبول", "ok"], rejected: ["مرفوض", "err"] };
     return studentShell(`<div class="col"><h1>الشراء والدفع</h1>
-      <div class="card row between"><div><strong>${esc(l.title || "المحتوى")}</strong><div class="muted small">تفعيل لمدة 30 يوماً</div></div><strong class="mono">${money(l.price || 0)}</strong></div>
-      <div class="card col"><h3>حوّل على</h3><p class="mono">${esc(H.numbers || "—")}</p>
-        <label class="field"><span>وسيلة الدفع</span><select id="pay_method"><option>InstaPay</option><option>Vodafone Cash</option></select></label>
-        <label class="field"><span>الرقم أو الحساب المحوّل منه</span><input class="input mono" id="pay_sender"></label>
-        <label class="field"><span>صورة الإيصال (PNG أو JPG، أقل من 2 ميجا)</span><input class="input" type="file" id="pay_img" accept="image/png,image/jpeg"></label>
-        <button class="btn btn-primary" onclick="submitPay(${id},'lesson')">إرسال طلب الدفع للمراجعة</button>
-        <div id="paymsg"></div></div></div>`, "#/lessons");
+      <div class="card col"><h3>نوع الاشتراك</h3>
+        <div class="grid g3">
+          <label class="opt"><input type="radio" name="buykind" value="lesson" checked onchange="buyKind()"> <span>حصة</span><strong class="mono">${money(l.price || 0)}</strong></label>
+          ${plans.map((p) => `<label class="opt"><input type="radio" name="buykind" value="plan:${p.id}" onchange="buyKind()"> <span>${esc(p.title)}</span><strong class="mono">${money(p.price)}</strong></label>`).join("")}
+        </div>
+        <div class="muted small" id="buywhat">${esc(l.title || "الحصة")}</div>
+      </div>
+      <div class="card col"><h3>وسيلة الدفع</h3>
+        <div class="grid g3">
+          <label class="opt"><input type="radio" name="pay_method" value="InstaPay" checked> <span>إنستاباي</span></label>
+          <label class="opt"><input type="radio" name="pay_method" value="Vodafone Cash"> <span>فودافون كاش</span></label>
+          <label class="opt"><input type="radio" name="pay_method" value="Fawry"> <span>فوري</span></label>
+        </div>
+        <div class="card flat col" style="gap:4px"><div class="muted small">حوّل على الأرقام دي وبعدين ارفع صورة الإيصال:</div>
+          <div class="mono small" style="white-space:pre-line">${esc(H.numbers || "الأرقام هتظهر هنا بعد ما المدرس يكتبها في الإعدادات")}</div></div>
+        <label class="field"><span>الرقم أو الحساب اللي حوّلت منه</span><input class="input mono" id="pay_sender" inputmode="tel"></label>
+        <label class="field"><span>صورة إيصال التحويل (PNG أو JPG، أقل من 2 ميجا)</span><input class="input" type="file" id="pay_img" accept="image/png,image/jpeg"></label>
+        <button class="btn btn-primary" onclick="submitBuy(${id})">إرسال طلب الدفع</button>
+        <div id="paymsg"></div>
+      </div>
+      <div class="card col"><h3>عندك كود تفعيل؟</h3>
+        <div class="row wrap" style="gap:8px"><input class="input mono grow" id="code_in" placeholder="MN-XXXXXXXXXX"><button class="btn btn-outline" onclick="doRedeem(${id})">تفعيل الكود</button></div>
+      </div>
+      <div class="card col"><h3>حالة الطلبات</h3>
+        <div class="list">${pays.map((p) => `<div class="item"><div class="grow"><div class="t">${esc(p.title || "طلب")}</div>
+          <div class="muted small">${money(p.price)} • ${esc(p.method)} • ${dOnly(p.created_at * 1000)}</div></div>
+          <span class="badge ${(statusMap[p.status] || ["", ""])[1]}">${(statusMap[p.status] || [p.status, ""])[0]}</span></div>`).join("") || '<p class="muted small">مفيش طلبات دفع لسه.</p>'}</div>
+      </div></div>`, "#/lessons");
   }
   if (hash.startsWith("#/results")) {
     return studentShell(`<div class="col" id="resultsBox"><h1>النتائج والدرجات</h1><div class="muted">جارٍ التحميل…</div></div>`, "#/results") + loadResults();
@@ -326,6 +373,29 @@ window.submitPay = async (id, kind) => {
   try { await call("pay", payload); closeModal(); toast("تم إرسال الطلب"); await reload(); } catch (e) { toast(e.message); }
 };
 
+
+window.buyKind = () => {
+  const v = document.querySelector('input[name="buykind"]:checked');
+  const box = document.getElementById("buywhat");
+  if (!v || !box) return;
+  if (v.value === "lesson") { box.textContent = "الحصة الحالية"; return; }
+  const p = (H.plans || []).find((x) => "plan:" + x.id === v.value);
+  box.textContent = p ? `${p.title} — ${p.count || 0} حصة` : "";
+};
+window.submitBuy = async (id) => {
+  const f = $("#pay_img").files[0]; if (!f) return toast("ارفع صورة الإيصال");
+  if (f.size > 2_000_000) return toast("الصورة أكبر من 2 ميجا");
+  const v = document.querySelector('input[name="buykind"]:checked').value;
+  const m = document.querySelector('input[name="pay_method"]:checked');
+  const img = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(f); });
+  const payload = { method: m ? m.value : "InstaPay", sender: $("#pay_sender").value, img };
+  if (v === "lesson") payload.lesson = id; else payload.plan = Number(v.split(":")[1]);
+  try { await call("pay", payload); toast("تم إرسال الطلب — مستني مراجعة المدرس"); await reload(); } catch (e) { $("#paymsg").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+};
+window.doRedeem = async (id) => {
+  try { await call("redeem", { code: $("#code_in").value }); toast("الكود اتفعّل"); await reload(); } catch (e) { toast(e.message); }
+};
+
 /* ---------- boot ---------- */
 async function loadHome() { H = await call("home"); }
 window.addEventListener("hashchange", render);
@@ -341,7 +411,7 @@ async function loadResults() {
     const box = document.getElementById("resultsBox");
     if (!box) return;
     box.innerHTML = `<h1>النتائج والدرجات</h1>
-      <div class="grid g3"><div class="stat"><div class="k">${r.average}%</div><div class="l">المعدل</div></div>
+      <div class="grid g3"><div class="stat"><div class="k">${r.average}%</div><div class="l">المعدل التراكمي</div></div>
         <div class="stat"><div class="k">${r.rank || "—"}</div><div class="l">ترتيبك</div></div>
         <div class="stat"><div class="k">${Math.round(r.points || 0)}</div><div class="l">النقاط</div></div></div>
       <div class="table-wrap"><table><thead><tr><th>الاختبار</th><th>التاريخ</th><th>الدرجة</th><th>الحالة</th></tr></thead><tbody>

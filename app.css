@@ -128,3 +128,7 @@ aside.sidebar a.active{background:var(--surface-3);color:var(--teal)}
 .chip.active{background:var(--teal);color:#fff;border-color:var(--teal)}
 html.dark .chip.active{color:#003733}
 .avatar{width:38px;height:38px;border-radius:50%;background:var(--surface-3);display:grid;place-items:center;font-weight:700;color:var(--teal)}
+.opt{display:flex;align-items:center;gap:10px;padding:12px 14px;border:1px solid var(--outline);border-radius:var(--radius);cursor:pointer;font-size:14px;background:var(--surface)}
+.opt input{accent-color:var(--teal);width:18px;height:18px}
+.opt strong{margin-inline-start:auto}
+.opt:has(input:checked){border-color:var(--teal);background:var(--surface-3)}
