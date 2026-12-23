@@ -274,7 +274,6 @@ def api(c, path, d, u, ip=''):
     staff = u['role'] != 'student'
 
     if path == 'passwd':
-        need(staff, 'غير مسموح', 403)
         old_pw = s('old_password')
         new_pw = s('new_password')
         need(len(new_pw) >= 10, 'كلمة المرور الجديدة 10 حروف على الأقل')

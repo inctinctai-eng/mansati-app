@@ -108,7 +108,7 @@ function lessonCard(l) {
   const hw = l.hw ? (l.hw.done ? `<span class="badge ${l.hw.done.mark == null ? "warn" : "ok"}">${l.hw.done.mark == null ? "واجب مستني التصحيح" : "واجب: " + l.hw.done.mark + "/100"}</span>`
     : `<button class="btn btn-outline btn-sm" onclick="doHomework(${l.id})">حل الواجب</button>`) : "";
   return `<div class="card col" style="gap:10px">
-    <div class="row between"><h3><a href="#/course/${l.course_id}">${esc(l.title)}</a></h3>${l.free ? '<span class="badge ok">مجاني</span>' : ""}</div>
+    <div class="row between"><h3><a href="#/course/${l.grade}">${esc(l.title)}</a></h3>${l.free ? '<span class="badge ok">مجاني</span>' : ""}</div>
     ${l.open ? player(l) : `<div class="empty">${l.wait ? "🔒 انجح في امتحان الحصة اللي قبلها" : l.pending ? "⏳ طلب الدفع تحت المراجعة" : "🔒 محتاجة كود أو دفع"}</div>`}
     <div class="row wrap" style="gap:8px">
       ${l.pdf ? `<button class="btn btn-outline btn-sm" onclick="getPdf(${l.id})">تحميل الملزمة</button>` : ""}
@@ -130,13 +130,112 @@ function studentView(hash) {
       <h2>طلباتي</h2><div class="list">${(H.orders || []).map((o) => `<div class="item"><span class="grow">${esc(o.title)}</span><span class="badge">${({ new: "تم الطلب", shipped: "في الطريق", delivered: "وصلت" })[o.status] || o.status}</span></div>`).join("") || '<p class="muted small">لا توجد طلبات</p>'}</div>`, "#/booklets");
   }
   if (hash.startsWith("#/course/")) {
+    const g = Number(hash.split("/")[2]) || (H.grade || 3);
+    const ls = (H.lessons || []).filter((l) => Number(l.grade) === g);
+    const openCount = ls.filter((l) => l.open).length;
+    const doneCount = ls.filter((l) => l.exam && l.exam.passed).length;
+    return studentShell(`<div class="col">
+      <div class="row between wrap"><div><h1>كورس الصف ${g === 1 ? "الأول" : g === 2 ? "الثاني" : "الثالث"} الثانوي</h1>
+        <div class="muted small">${ls.length} حصة • ${openCount} مفتوحة • ${doneCount} خلصتها</div></div>
+        <a class="btn btn-outline btn-sm" href="#/lessons">رجوع</a></div>
+      <div class="list">${ls.map((l) => `<div class="item">
+        <div class="grow"><div class="t">${esc(l.title)}</div>
+          <div class="muted small">${l.free ? "مجاني • " : ""}${l.exam && l.exam.passed ? "نجحت في امتحانها " + l.exam.best + "%" : l.open ? "مفتوحة — لسه محلتش امتحانها" : l.wait ? "مقفولة — انجح في امتحان الحصة السابقة" : l.pending ? "طلب الدفع تحت المراجعة" : "محتاجة دفع أو كود"}</div></div>
+        ${l.open ? `<a class="btn btn-primary btn-sm" href="#/lesson/${l.id}">مشاهدة</a>` : l.wait ? '<span class="badge warn">مقفولة</span>' : l.pending ? '<span class="badge warn">قيد المراجعة</span>' : `<a class="btn btn-amber btn-sm" href="#/buy/${l.id}">ادفع ${money(l.price || 0)}</a>`}</div>`).join("") || '<div class="empty">مفيش حصص في الصف ده لسه</div>'}</div>
+    </div>`, "#/lessons");
+  }
+  if (hash.startsWith("#/lesson/")) {
     const id = Number(hash.split("/")[2]);
-    const ls = (H.lessons || []).filter((l) => l.course_id === id);
-    const c = (H.plans || []).find((p) => -p.id === id) || { title: ls[0] ? ls[0].title : "الكورس", price: 0 };
-    return studentShell(`<div class="col"><div class="row between wrap"><h1>${esc(c.title)}</h1><a class="btn btn-outline btn-sm" href="#/lessons">رجوع</a></div>
-      <div class="list">${ls.map((l) => `<div class="item ${l.open ? "" : "locked"}"><div class="grow"><div class="t">${esc(l.title)}</div>
-        <div class="muted small">${l.free ? "مجاني • " : ""}${l.open ? "مفتوحة" : l.wait ? "مغلقة — انجح في امتحان الحصة السابقة" : "تحتاج دفع أو كود"}</div></div>
-        ${l.open ? `<a class="btn btn-primary btn-sm" href="#/lesson/${l.id}">مشاهدة</a>` : l.price ? `<a class="btn btn-amber btn-sm" href="#/buy/${l.id}">ادفع ${money(l.price)}</a>` : '<span class="badge warn">مغلقة</span>'}</div>`).join("") || '<div class="empty">لا توجد حصص</div>'}</div></div>`, "#/lessons");
+    const l = (H.lessons || []).find((x) => x.id === id);
+    if (!l) return studentShell(`<div class="empty">الحصة غير موجودة</div>`, "#/lessons");
+    if (!l.open) return studentShell(`<div class="col"><h1>${esc(l.title)}</h1><div class="empty">الحصة مقفولة — محتاجة دفع أو كود، أو انجح في امتحان الحصة اللي قبلها</div>
+      ${l.price ? `<a class="btn btn-amber" href="#/buy/${l.id}">ادفع ${money(l.price)}</a>` : ""}<a class="btn btn-outline" href="#/lessons">رجوع للحصص</a></div>`, "#/lessons");
+    const ex = l.exam || {};
+    const cta = ex.passed ? `<div class="okbox">نجحت في امتحان الحصة بنسبة ${ex.best}%</div>`
+      : ex.q && ex.q.length ? `<button class="btn btn-primary btn-block" onclick="takeExam(${l.id})">الانتقال إلى امتحان الحصة${ex.left != null ? " (" + ex.left + " محاولات)" : ""}</button>`
+      : `<div class="muted small">مفيش امتحان على الحصة دي.</div>`;
+    const hw = l.hw ? (l.hw.done
+      ? `<div class="item"><span class="grow">واجب الحصة</span><span class="badge ${l.hw.done.mark == null ? "warn" : "ok"}">${l.hw.done.mark == null ? "مستني التصحيح" : l.hw.done.mark + "/100"}</span></div>`
+      : `<div class="item"><span class="grow">واجب الحصة</span><button class="btn btn-outline btn-sm" onclick="doHomework(${l.id})">حل الواجب</button></div>`) : "";
+    return studentShell(`<div class="col">
+      <div class="row between wrap"><h1>${esc(l.title)}</h1><a class="btn btn-outline btn-sm" href="#/lessons">→ رجوع</a></div>
+      ${player(l)}
+      <div class="card col"><h3>مرفقات الحصة</h3>
+        ${l.pdf ? `<div class="item"><span class="grow">ملزمة الحصة (PDF)</span><button class="btn btn-outline btn-sm" onclick="getPdf(${l.id})">تحميل</button></div>` : `<p class="muted small">مفيش مرفقات على الحصة دي.</p>`}
+        ${hw}
+      </div>
+      ${cta}
+    </div>`, "#/lessons");
+  }
+  if (hash.startsWith("#/buy/")) {
+    const id = Number(hash.split("/")[2]);
+    const l = (H.lessons || []).find((x) => x.id === id) || {};
+    const plans = (H.plans || []).filter((p) => p.state !== "approved");
+    const pays = H.my_pays || [];
+    const statusMap = { pending: ["قيد المراجعة", "warn"], approved: ["مقبول", "ok"], rejected: ["مرفوض", "err"] };
+    return studentShell(`<div class="col"><h1>الشراء والدفع</h1>
+      <div class="card col"><h3>نوع الاشتراك</h3>
+        <div class="grid g3">
+          <label class="opt"><input type="radio" name="buykind" value="lesson" checked onchange="buyKind()"> <span>حصة</span><strong class="mono">${money(l.price || 0)}</strong></label>
+          ${plans.map((p) => `<label class="opt"><input type="radio" name="buykind" value="plan:${p.id}" onchange="buyKind()"> <span>${esc(p.title)}</span><strong class="mono">${money(p.price)}</strong></label>`).join("")}
+        </div>
+        <div class="muted small" id="buywhat">${esc(l.title || "الحصة")}</div>
+      </div>
+      <div class="card col"><h3>وسيلة الدفع</h3>
+        <div class="grid g3">
+          <label class="opt"><input type="radio" name="pay_method" value="InstaPay" checked> <span>إنستاباي</span></label>
+          <label class="opt"><input type="radio" name="pay_method" value="Vodafone Cash"> <span>فودافون كاش</span></label>
+          <label class="opt"><input type="radio" name="pay_method" value="Fawry"> <span>فوري</span></label>
+        </div>
+        <div class="card flat col" style="gap:4px"><div class="muted small">حوّل على الأرقام دي وبعدين ارفع صورة الإيصال:</div>
+          <div class="mono small" style="white-space:pre-line">${esc(H.numbers || "الأرقام هتظهر هنا بعد ما المدرس يكتبها في الإعدادات")}</div></div>
+        <label class="field"><span>الرقم أو الحساب اللي حوّلت منه</span><input class="input mono" id="pay_sender" inputmode="tel"></label>
+        <label class="field"><span>صورة إيصال التحويل (PNG أو JPG، أقل من 2 ميجا)</span><input class="input" type="file" id="pay_img" accept="image/png,image/jpeg"></label>
+        <button class="btn btn-primary" onclick="submitBuy(${id})">إرسال طلب الدفع</button>
+        <div id="paymsg"></div>
+      </div>
+      <div class="card col"><h3>عندك كود تفعيل؟</h3>
+        <div class="row wrap" style="gap:8px"><input class="input mono grow" id="code_in" placeholder="MN-XXXXXXXXXX"><button class="btn btn-outline" onclick="doRedeem(${id})">تفعيل الكود</button></div>
+      </div>
+      <div class="card col"><h3>حالة الطلبات</h3>
+        <div class="list">${pays.map((p) => `<div class="item"><div class="grow"><div class="t">${esc(p.title || "طلب")}</div>
+          <div class="muted small">${money(p.price)} • ${esc(p.method)} • ${dOnly(p.created_at * 1000)}</div></div>
+          <span class="badge ${(statusMap[p.status] || ["", ""])[1]}">${(statusMap[p.status] || [p.status, ""])[0]}</span></div>`).join("") || '<p class="muted small">مفيش طلبات دفع لسه.</p>'}</div>
+      </div></div>`, "#/lessons");
+  }
+  if (hash.startsWith("#/results")) {
+    return studentShell(`<div class="col" id="resultsBox"><h1>النتائج والدرجات</h1><div class="muted">جارٍ التحميل…</div></div>`, "#/results");
+  }
+  if (hash.startsWith("#/account")) {
+    return studentShell(`<div class="col"><h1>حسابي</h1>
+      <div class="card col">
+        <div class="row between"><div><span class="muted small">الاسم</span><div><strong>${esc(H.name || "")}</strong></div></div>
+          <span class="badge">${H.grade === 1 ? "الصف الأول" : H.grade === 2 ? "الصف الثاني" : "الصف الثالث"} الثانوي</span></div>
+        <div class="row between"><div><span class="muted small">الموبايل</span><div class="mono">${esc(H.phone || "")}</div></div>
+          <div><span class="muted small">المحافظة</span><div>${esc(H.gov || "—")}</div></div></div>
+      </div>
+      <div class="card col"><h3>تغيير كلمة المرور</h3>
+        <label class="field"><span>كلمة المرور الحالية</span><input class="input" type="password" id="acc_old"></label>
+        <label class="field"><span>كلمة المرور الجديدة</span><input class="input" type="password" id="acc_new"></label>
+        <button class="btn btn-primary" onclick="changePass()">حفظ</button>
+        <div id="accmsg"></div>
+      </div>
+      <button class="btn btn-outline" onclick="logout()">تسجيل الخروج</button></div>`, "#/account");
+  }
+  if (hash.startsWith("#/course/")) {
+    const g = Number(hash.split("/")[2]) || (H.grade || 3);
+    const ls = (H.lessons || []).filter((l) => Number(l.grade) === g);
+    const openCount = ls.filter((l) => l.open).length;
+    const doneCount = ls.filter((l) => l.exam && l.exam.passed).length;
+    return studentShell(`<div class="col">
+      <div class="row between wrap"><div><h1>كورس الصف ${g === 1 ? "الأول" : g === 2 ? "الثاني" : "الثالث"} الثانوي</h1>
+        <div class="muted small">${ls.length} حصة • ${openCount} مفتوحة • ${doneCount} خلصتها</div></div>
+        <a class="btn btn-outline btn-sm" href="#/lessons">رجوع</a></div>
+      <div class="list">${ls.map((l) => `<div class="item">
+        <div class="grow"><div class="t">${esc(l.title)}</div>
+          <div class="muted small">${l.free ? "مجاني • " : ""}${l.exam && l.exam.passed ? "نجحت في امتحانها " + l.exam.best + "%" : l.open ? "مفتوحة — لسه محلتش امتحانها" : l.wait ? "مقفولة — انجح في امتحان الحصة السابقة" : l.pending ? "طلب الدفع تحت المراجعة" : "محتاجة دفع أو كود"}</div></div>
+        ${l.open ? `<a class="btn btn-primary btn-sm" href="#/lesson/${l.id}">مشاهدة</a>` : l.wait ? '<span class="badge warn">مقفولة</span>' : l.pending ? '<span class="badge warn">قيد المراجعة</span>' : `<a class="btn btn-amber btn-sm" href="#/buy/${l.id}">ادفع ${money(l.price || 0)}</a>`}</div>`).join("") || '<div class="empty">مفيش حصص في الصف ده لسه</div>'}</div>
+    </div>`, "#/lessons");
   }
   if (hash.startsWith("#/lesson/")) {
     const id = Number(hash.split("/")[2]);
@@ -354,10 +453,35 @@ function aiTab() {
       <button class="btn btn-primary" onclick="sendChat()">إرسال</button></div>`;
 }
 function settingsTab() {
-  return `<h1>الإعدادات</h1><div class="card col">
-    <label class="field"><span>أرقام التحويل</span><input class="input" id="s_numbers" value="${esc(H.numbers || "")}"></label>
-    <button class="btn btn-primary" onclick="saveNumbers()">حفظ</button></div>`;
+  const st = H.stats || {};
+  return `<h1>الإعدادات</h1>
+    <div class="card col"><h3>أرقام التحويل</h3>
+      <p class="muted small">الأرقام دي اللي بتظهر للطالب في صفحة الشراء.</p>
+      <label class="field"><span>الأرقام (فودافون كاش / إنستاباي)</span><textarea class="input" id="s_numbers" rows="3">${esc(H.numbers || "")}</textarea></label>
+      <button class="btn btn-primary" onclick="saveNumbers()">حفظ الأرقام</button></div>
+    <div class="card col"><h3>كلمة مرور المدرس</h3>
+      <label class="field"><span>كلمة المرور الحالية</span><input class="input" type="password" id="s_old"></label>
+      <label class="field"><span>كلمة المرور الجديدة (10 حروف على الأقل)</span><input class="input" type="password" id="s_new"></label>
+      <button class="btn btn-primary" onclick="changeTeacherPass()">تغيير كلمة المرور</button>
+      <div id="smsg"></div></div>
+    <div class="card col"><h3>حالة النظام</h3>
+      <div class="grid g3">
+        <div class="stat"><div class="k">${st.students || 0}</div><div class="l">طالب</div></div>
+        <div class="stat"><div class="k">${(H.lessons || []).length}</div><div class="l">حصة</div></div>
+        <div class="stat"><div class="k">${money(st.revenue || 0)}</div><div class="l">إجمالي المحصّل</div></div>
+      </div>
+      <p class="muted small">النسخة الاحتياطية بتترفع على Supabase Storage بعد كل تعديل وكل ساعة، وبتترجع تلقائي لو السيرفر قام من جديد. مفاتيح المساعد الذكي بتتخزن على السيرفر بس.</p></div>`;
 }
+
+window.saveNumbers = async () => { try { await call("numbers", { numbers: $("#s_numbers").value }); toast("تم الحفظ"); await reload(); } catch (e) { toast(e.message); } };
+window.changeTeacherPass = async () => {
+  try { await call("passwd", { old_password: $("#s_old").value, new_password: $("#s_new").value }); toast("تم تغيير كلمة المرور"); $("#smsg").innerHTML = '<div class="okbox">اتغيرت. هتستخدمها في الدخول الجاي.</div>'; }
+  catch (e) { $("#smsg").innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+};
+window.changePass = async () => {
+  try { await call("passwd", { old_password: $("#acc_old").value, new_password: $("#acc_new").value }); $("#accmsg").innerHTML = '<div class="okbox">تم تغيير كلمة المرور.</div>'; }
+  catch (e) { $("#accmsg").innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+};
 
 /* ---------- actions ---------- */
 async function reload() { H = await call("home"); render(); }
@@ -377,7 +501,6 @@ window.genCodes = async () => {
   catch (e) { toast(e.message); }
 };
 window.delLesson = async (id) => { if (!confirm("حذف الحصة؟")) return; try { await call("delete_lesson", { lesson: id }); toast("تم الحذف"); await reload(); } catch (e) { toast(e.message); } };
-window.saveNumbers = async () => { try { await call("numbers", { numbers: $("#s_numbers").value }); toast("تم"); await reload(); } catch (e) { toast(e.message); } };
 window.saveKey = async () => { try { await call("apikey", { key: $("#ai_key").value }); toast("تم حفظ المفتاح"); } catch (e) { toast(e.message); } };
 window.sendChat = async () => {
   const text = $("#chatText").value.trim(); if (!text) return;
