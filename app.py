@@ -42,6 +42,9 @@ create table if not exists contacts(id integer primary key,grp text,title text,d
 create table if not exists questions(id integer primary key,user int,grade int,lesson int,body text,img_path text,answer text,answered_by int,answered_at int,created_at int);
 create table if not exists attempt_answers(id integer primary key,attempt int,user int,lesson int,qindex int,chosen text,ok int,type text);
 create table if not exists question_imgs(id integer primary key,question int,path text);
+create table if not exists threads(id integer primary key,user int unique,created_at int,last_at int,student_seen int default 0,teacher_seen int default 0);
+create table if not exists messages(id integer primary key,thread int,sender int,role text,body text,reply_to int,created_at int);
+create table if not exists message_imgs(id integer primary key,message int,path text);
 create table if not exists perms(user int primary key,p text);
 create table if not exists exams(lesson int primary key,pass int,q text,src text,minutes int default 0,title text);
 create table if not exists attempts(id integer primary key,user int,lesson int,pct int,created_at int,pending int default 0,mcq int default 0,essay_total int default 0,total_marks int default 0);
@@ -153,6 +156,9 @@ def init():
             c.execute('alter table courses add column old_price integer default 0')
         if 'offer_ends' not in ccols:
             c.execute('alter table courses add column offer_ends integer default 0')
+        ucols2 = {r['name'] for r in c.execute('pragma table_info(users)')}
+        if 'theme' not in ucols2:
+            c.execute('alter table users add column theme text')
         pcols = {r['name'] for r in c.execute('pragma table_info(pays)')}
         if 'course' not in pcols:
             c.execute('alter table pays add column course integer')
@@ -422,6 +428,10 @@ def api(c, path, d, u, ip=''):
 
     need(u, 'سجّل الدخول', 401)
 
+    if path == 'theme':
+        c.execute('update users set theme=? where id=?', ('dark' if d.get('dark') else 'light', u['id']))
+        return {}
+
     if path == 'logout':
         c.execute('update sessions set revoked=1 where token=?', (u['_token'],))
         return {'_token': ''}
@@ -447,7 +457,7 @@ def api(c, path, d, u, ip=''):
         return {}
 
     if path == 'home':
-        out = {'name': u['name'], 'role': u['role'], 'perms': sorted(perms_of(c, u)) if staff else []}
+        out = {'name': u['name'], 'role': u['role'], 'theme': u['theme'] or '', 'perms': sorted(perms_of(c, u)) if staff else []}
         r = c.execute("select v from settings where k='numbers'").fetchone()
         out['numbers'] = r['v'] if r else ''
         out['settings'] = {x['k']: x['v'] for x in c.execute("select k,v from settings where k in ('site_name','teacher_name','subject','vf_cash','instapay','logo','hero_photo','hero_tagline','hero_sub','about_text','why_cards','video_url','video_on')")}
@@ -457,6 +467,14 @@ def api(c, path, d, u, ip=''):
             out['plans'] = [dict(r) for r in c.execute('select * from plans')]
             out['courses'] = [dict(r) for r in c.execute("select cr.*,(select count(*) from course_lessons where course=cr.id) count from courses cr order by cr.grade desc, cr.kind, cr.id")]
             out['contacts'] = [dict(r) for r in c.execute('select * from contacts order by grp,sort,id')]
+            out['threads'] = []
+            for t in c.execute('''select t.id,t.user,t.last_at,u.name,u.phone,u.grade,
+                (select count(*) from messages m where m.thread=t.id and m.role='student' and m.id>coalesce(t.teacher_seen,0)) unread,
+                (select body from messages m where m.thread=t.id order by m.id desc limit 1) last_body,
+                (select role from messages m where m.thread=t.id order by m.id desc limit 1) last_role
+                from threads t join users u on u.id=t.user order by t.last_at desc'''):
+                out['threads'].append(dict(t))
+            out['chat_unread'] = sum(x['unread'] for x in out['threads'])
             out['questions'] = [dict(r) for r in c.execute('''select q.*,u.name,u.phone,u.grade,coalesce(l.title,'') lesson
                 from questions q join users u on u.id=q.user left join lessons l on l.id=q.lesson
                 order by (q.answer is null) desc, q.id desc limit 200''')]
@@ -552,6 +570,12 @@ def api(c, path, d, u, ip=''):
             out['rank'] = next((n for n, r in enumerate(b, 1) if r['id'] == u['id']), None)
             out['booklets'] = [dict(r) for r in c.execute('select * from booklets where grade=?', (u['grade'],))]
             out['contacts'] = [dict(r) for r in c.execute("select id,grp,title,dsc,icon,url from contacts where hidden=0 and coalesce(url,'')<>'' order by grp,sort,id")]
+            th = c.execute('select * from threads where user=?', (u['id'],)).fetchone()
+            if th:
+                out['unread'] = c.execute("select count(*) n from messages where thread=? and role='teacher' and id>?",
+                                          (th['id'], th['student_seen'] or 0)).fetchone()['n']
+            else:
+                out['unread'] = 0
             out['questions'] = [dict(r) for r in c.execute('''select q.id,q.body,q.answer,q.created_at,q.answered_at,q.img_path,
                 coalesce(l.title,'') lesson from questions q left join lessons l on l.id=q.lesson
                 where q.user=? order by q.id desc limit 30''', (u['id'],))]
@@ -697,6 +721,55 @@ def api(c, path, d, u, ip=''):
         audit(c, u, 'pay.request', item['id'], '%s %s' % (price, s('method')))
         return {}
 
+    if path == 'chat_get' and not staff:
+        th = c.execute('select * from threads where user=?', (u['id'],)).fetchone()
+        if not th:
+            return {'thread': None, 'messages': [], 'unread': 0}
+        msgs = [dict(r) for r in c.execute('select * from messages where thread=? order by id', (th['id'],))]
+        for m in msgs:
+            m['imgs'] = [r[0] for r in c.execute('select id from message_imgs where message=?', (m['id'],))]
+        last = c.execute('select max(id) v from messages where thread=?', (th['id'],)).fetchone()['v'] or 0
+        c.execute('update threads set student_seen=? where id=?', (last, th['id']))
+        return {'thread': th['id'], 'messages': msgs, 'unread': 0}
+
+    if path == 'chat_send' and not staff:
+        rate('chat:%d' % u['id'], 30, 600)
+        body = s('body')
+        imgs = d.get('imgs') or []
+        need(1 <= len(body) <= 2000 or (isinstance(imgs, list) and imgs), 'اكتب رسالتك')
+        need(isinstance(imgs, list) and len(imgs) <= 5, 'أقصى ٥ صور في الرسالة')
+        now = int(time.time())
+        th = c.execute('select * from threads where user=?', (u['id'],)).fetchone()
+        if not th:
+            cur = c.execute('insert into threads(user,created_at,last_at) values(?,?,?)', (u['id'], now, now))
+            tid = cur.lastrowid
+        else:
+            tid = th['id']
+        reply_to = 0
+        try:
+            reply_to = int(str(d.get('reply_to') or 0))
+        except Exception:
+            reply_to = 0
+        cur = c.execute('insert into messages(thread,sender,role,body,reply_to,created_at) values(?,?,?,?,?,?)',
+                        (tid, u['id'], 'student', body[:2000], reply_to, now))
+        mid = cur.lastrowid
+        saved = 0
+        for img in imgs:
+            img = str(img)
+            m = re.fullmatch(r'data:image/(png|jpeg);base64,([A-Za-z0-9+/=]+)', img)
+            need(m and len(img) < 2_800_000, 'ارفع صور PNG أو JPG أقل من 2 ميجا للصورة')
+            raw = base64.b64decode(m.group(2) + '=' * (-len(m.group(2)) % 4), validate=False)
+            need(len(raw) < 2_000_000, 'الصورة كبيرة')
+            rel = os.path.join('questions', '%s.%s' % (secrets.token_hex(16), 'png' if m.group(1) == 'png' else 'jpg'))
+            full = os.path.join(FILES, rel)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            open(full, 'wb').write(raw)
+            c.execute('insert into message_imgs(message,path) values(?,?)', (mid, rel))
+            saved += 1
+        c.execute('update threads set last_at=?,student_seen=? where id=?', (now, mid, tid))
+        audit(c, u, 'chat.send', mid, '%d صور' % saved)
+        return {'id': mid, 'thread': tid}
+
     if path == 'mistakes' and not staff:
         rows = []
         exams = {}
@@ -762,6 +835,34 @@ def api(c, path, d, u, ip=''):
 
     # ---------- staff actions ----------
     require(c, u, path)
+
+    if path == 'chat_thread':
+        tid = num('thread')
+        th = c.execute('select * from threads where id=?', (tid,)).fetchone()
+        need(th, 'المحادثة غير موجودة')
+        msgs = [dict(r) for r in c.execute('select * from messages where thread=? order by id', (tid,))]
+        for m in msgs:
+            m['imgs'] = [r[0] for r in c.execute('select id from message_imgs where message=?', (m['id'],))]
+        last = c.execute('select max(id) v from messages where thread=?', (tid,)).fetchone()['v'] or 0
+        c.execute('update threads set teacher_seen=? where id=?', (last, tid))
+        return {'messages': msgs, 'user': th['user']}
+
+    if path == 'chat_reply':
+        tid = num('thread')
+        th = c.execute('select * from threads where id=?', (tid,)).fetchone()
+        need(th, 'المحادثة غير موجودة')
+        need(1 <= len(s('body')) <= 2000, 'اكتب الرد')
+        reply_to = 0
+        try:
+            reply_to = int(str(d.get('reply_to') or 0))
+        except Exception:
+            reply_to = 0
+        now = int(time.time())
+        cur = c.execute('insert into messages(thread,sender,role,body,reply_to,created_at) values(?,?,?,?,?,?)',
+                        (tid, u['id'], 'teacher', s('body')[:2000], reply_to, now))
+        c.execute('update threads set last_at=?,teacher_seen=? where id=?', (now, cur.lastrowid, tid))
+        audit(c, u, 'chat.reply', tid)
+        return {'id': cur.lastrowid}
 
     if path == 'answer_question':
         need(3 <= len(s('answer')) <= 2000, 'اكتب الرد (٣ حروف على الأقل)')
@@ -1214,6 +1315,11 @@ class H(BaseHTTPRequestHandler):
             path = row['img_path'] if row else None
             if not row:
                 ex = c.execute('select qi.path,q.user from question_imgs qi where qi.id=?', (token,)).fetchone()
+                if ex:
+                    row = {'user': ex['user']}
+                    path = ex['path']
+            if not row:
+                ex = c.execute('select mi.path,t.user from message_imgs mi join messages m on m.id=mi.message join threads t on t.id=m.thread where mi.id=?', (token,)).fetchone()
                 if ex:
                     row = {'user': ex['user']}
                     path = ex['path']

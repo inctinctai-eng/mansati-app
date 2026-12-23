@@ -34,7 +34,12 @@ window.pickedFile = (el) => {
   if (t) t.textContent = (el.files && el.files[0]) ? el.files[0].name : "مفيش صورة مختارة";
 };
 function toast(m, ms = 2600) { const t = $("#toast"); t.textContent = m; t.classList.add("show"); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove("show"), ms); }
-function theme() { document.documentElement.classList.toggle("dark"); localStorage.setItem("mns_theme", document.documentElement.classList.contains("dark") ? "dark" : "light"); if (H) render(); }
+function theme() {
+  const dark = !document.documentElement.classList.contains("dark");
+  document.documentElement.classList.toggle("dark", dark);
+  localStorage.setItem("mns_theme", dark ? "dark" : "light");
+  if (H) { call("theme", { dark: dark ? 1 : 0 }).catch(() => {}); render(); }
+}
 if (localStorage.getItem("mns_theme") === "dark") document.documentElement.classList.add("dark");
 
 async function call(a, d = {}) {
@@ -50,9 +55,16 @@ function brand() {
   const mark = (H && H.logo) ? `<img class="logo-img" src="${esc(H.logo)}" alt="شعار المنصة">` : `<span class="logo">م</span>`;
   return `<a class="brand" href="#/">${mark}<span>${esc(S.name)}</span></a>`;
 }
+function bell() {
+  if (!H) return "";
+  const n = H.role === "student" ? (H.unread || 0) : (H.chat_unread || 0);
+  if (!n) return "";
+  const href = H.role === "student" ? "#/ask" : "#/admin/questions";
+  return `<a class="bell" href="${href}" title="عندك ${n} جديد">🔔<span class="badge warn">${n}</span></a>`;
+}
 function topbar(right = "") {
   return `<header class="top"><div class="container">${brand()}<div class="spacer"></div>
-    <button class="btn btn-ghost btn-sm" onclick="theme()">☾</button>${right}</div></header>`;
+    ${bell()}<button class="btn btn-ghost btn-sm" onclick="theme()" title="الوضع الليلي">${document.documentElement.classList.contains("dark") ? "☀" : "☾"}</button>${right}</div></header>`;
 }
 const STUDENT_NAV = [["#/", "الرئيسية", "⌂"], ["#/lessons", "حصصي", "▤"], ["#/results", "نتائجي", "◈"], ["#/board", "الأوائل", "★"], ["#/booklets", "المذكرات", "▣"], ["#/contact", "تواصل", "☎"], ["#/account", "حسابي", "☺"]];
 function studentShell(inner, active) {
@@ -73,7 +85,45 @@ function render() {
   if (H.role === "student") return paint(studentView(hash));
   return paint(adminView(hash));
 }
-function paint(html) { $("#app").innerHTML = html; window.scrollTo(0, 0); if (document.getElementById("resultsBox")) loadResults(); if (document.getElementById("mistakesBox")) loadMistakes(); }
+function paint(html) { $("#app").innerHTML = html; window.scrollTo(0, 0); if (document.getElementById("resultsBox")) loadResults(); if (document.getElementById("mistakesBox")) loadMistakes(); if (document.getElementById("chatBox")) loadChat(); }
+function chatBubble(m, me) {
+  const mine = (me === "student" ? m.role === "student" : m.role === "teacher");
+  const who = m.role === "teacher" ? "المدرس" : "الطالب";
+  return `<div class="bubble ${mine ? "me" : "other"}">
+    <div class="bubble-who">${mine ? "أنا" : who}</div>
+    <div style="white-space:pre-wrap">${esc(m.body || "")}</div>
+    ${(m.imgs || []).length ? `<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">${m.imgs.map((id, i) => `<a class="btn btn-outline btn-sm" href="/qfile/${id}" target="_blank">صورة ${i + 1}</a>`).join("")}</div>` : ""}
+    <div class="bubble-time">${dOnly(m.created_at * 1000)}</div>
+  </div>`;
+}
+async function loadChat() {
+  const box = document.getElementById("chatBox");
+  if (!box) return;
+  try {
+    const r = await call("chat_get", {});
+    const msgs = r.messages || [];
+    box.innerHTML = msgs.length ? msgs.map((m) => chatBubble(m, "student")).join("") : '<div class="empty">ابعت أول رسالة والمدرس هيرد عليك</div>';
+    box.scrollTop = box.scrollHeight;
+  } catch (e) { box.innerHTML = '<div class="err">' + esc(e.message) + "</div>"; }
+}
+window.sendSupport = async () => {
+  const box = $("#chmsg");
+  const body = $("#ch_body").value.trim();
+  const files = [...(($("#ch_imgs") || {}).files || [])];
+  if (!body && !files.length) { box.innerHTML = '<div class="err">اكتب رسالة أو ضيف صورة</div>'; return; }
+  if (files.length > 5) { box.innerHTML = '<div class="err">أقصى ٥ صور في الرسالة</div>'; return; }
+  const imgs = [];
+  for (const f of files) {
+    if (!["image/png", "image/jpeg"].includes(f.type)) { box.innerHTML = '<div class="err">الصور لازم PNG أو JPG</div>'; return; }
+    if (f.size > 2_000_000) { box.innerHTML = '<div class="err">صورة أكبر من ٢ ميجا</div>'; return; }
+    imgs.push(await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(new Error("مش قادر أقرا الصورة")); r.readAsDataURL(f); }));
+  }
+  try {
+    await call("chat_send", { body, imgs });
+    $("#ch_body").value = ""; $("#ch_imgs").value = ""; $("#ch_imgs_txt").textContent = "مفيش صور مختارة";
+    await loadChat();
+  } catch (e) { box.innerHTML = '<div class="err">' + esc(e.message) + "</div>"; }
+};
 async function loadMistakes() {
   const box = document.getElementById("mistakesBox");
   if (!box) return;
@@ -122,7 +172,7 @@ function publicView() {
   const name = P.name || S.name, teacher = P.teacher || "المدرس";
   const why = P.why || [];
   const mark = P.logo ? `<img class="logo-img" src="${esc(P.logo)}" alt="">` : `<span class="logo">م</span>`;
-  return `<header class="top"><div class="container"><a class="brand" href="#/">${mark}<span>${esc(name)}</span></a><div class="spacer"></div><button class="btn btn-ghost btn-sm" onclick="theme()">☾</button></div></header>
+  return `<header class="top"><div class="container"><a class="brand" href="#/">${mark}<span>${esc(name)}</span></a><div class="spacer"></div><button class="btn btn-ghost btn-sm" onclick="theme()" title="الوضع الليلي">${document.documentElement.classList.contains("dark") ? "☀" : "☾"}</button></div></header>
   <main><div class="container col" style="max-width:980px;gap:18px">
     <section class="hero-land${P.photo ? "" : " no-photo"}">
       <div class="hero-copy">
@@ -279,26 +329,22 @@ function studentView(hash) {
       <div id="mistakesBox"><div class="empty">جارٍ التحميل…</div></div></div>`, "#/");
   }
   if (hash.startsWith("#/ask")) {
-    const qs = H.questions || [];
-    const mine = (H.lessons || []).filter((l) => l.open);
-    return studentShell(`<div class="col" style="gap:14px"><h1>دعم علمي</h1>
-      <div class="card col">
-        <label class="field"><span>سؤالك</span><textarea class="input" id="q_body" rows="4" placeholder="اكتب السؤال بالتفصيل..."></textarea></label>
-        <label class="field"><span>صور للسؤال (اختياري — لحد ٥ صور)</span><input type="file" id="q_imgs" accept="image/png,image/jpeg" multiple class="hidden-file" onchange="pickedImgs(this)">
-          <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('q_imgs').click()">اختار صور</button>
-          <span class="muted small" id="q_imgs_txt">مفيش صور مختارة</span></div></label>
-        <button class="btn btn-primary" onclick="sendQuestion()">ابعت السؤال</button>
-        <div id="qmsg"></div>
-      </div>
-      <h2>أسئلتي</h2>
-      <div class="col">${qs.map((q) => `<div class="card col" style="gap:6px">
-        <div class="row between"><span class="muted small">${dOnly(q.created_at * 1000)}${q.lesson ? " • " + esc(q.lesson) : ""}</span>
-          ${q.answer ? '<span class="badge ok">اترد عليه</span>' : '<span class="badge warn">مستني الرد</span>'}</div>
-        <div style="white-space:pre-wrap">${esc(q.body)}</div>
-        ${(q.imgs || []).length ? `<div class="row" style="gap:6px;flex-wrap:wrap">${(q.imgs || []).map((im, i) => `<a class="btn btn-outline btn-sm" href="/qfile/${im.id}" target="_blank">صورة ${i + 1}</a>`).join("")}</div>` : ""}
-        ${q.answer ? `<div class="okbox" style="white-space:pre-wrap">${esc(q.answer)}</div>` : ""}
-      </div>`).join("") || '<div class="empty">مفيش أسئلة لسه</div>'}</div>
-    </div>`, "#/");
+    return studentShell(`<div class="col" style="gap:12px"><h1>دعم علمي</h1>
+      <p class="muted small">اكتب سؤالك في المحادثة والمدرس هيرد عليك هنا. تقدر تكمّل وتضيف صور في أي وقت.</p>
+      <div class="card col" style="gap:10px">
+        <div id="chatBox" class="chat-list"><div class="muted small">جارٍ التحميل…</div></div>
+        <div class="chat-composer">
+          <textarea class="input" id="ch_body" rows="2" placeholder="اكتب رسالتك..."></textarea>
+          <input type="file" id="ch_imgs" accept="image/png,image/jpeg" multiple class="hidden-file" onchange="pickedImgs(this)">
+          <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
+            <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('ch_imgs').click()">📎 صور</button>
+            <span class="muted small" id="ch_imgs_txt">مفيش صور مختارة</span>
+            <div class="spacer"></div>
+            <button class="btn btn-primary btn-sm" onclick="sendSupport()">إرسال</button>
+          </div>
+          <div id="chmsg"></div>
+        </div>
+      </div></div>`, "#/");
   }
   if (hash.startsWith("#/contact")) {
     const list = H.contacts || [];
@@ -525,6 +571,7 @@ window.addEventListener("hashchange", render);
 (async () => {
   try { H = await call("home"); } catch { H = null; }
   if (!H) { try { PUB = await call("pub"); } catch { PUB = null; } }
+  if (H && H.theme) document.documentElement.classList.toggle("dark", H.theme === "dark");
   render();
 })();
 
@@ -676,40 +723,45 @@ window.saveContact = async () => {
 window.delContact = async (id) => {
   try { await call("contact_del", { id }); toast("اتحذف"); await reload(); } catch (e) { toast(e.message); }
 };
+window.OPEN_THREAD = null;
 function questionsTab() {
-  const all = H.questions || [];
-  const open = all.filter((q) => !q.answer);
-  const done = all.filter((q) => q.answer);
-  const card = (q) => `<div class="card col" style="gap:8px">
-    <div class="row between"><strong>${esc(q.name || "")}</strong><span class="muted small mono">${esc(q.phone || "")} • صف ${q.grade || ""}</span></div>
-    <div class="muted small">${dOnly(q.created_at * 1000)}${q.lesson ? " • " + esc(q.lesson) : ""}</div>
-    <div style="white-space:pre-wrap">${esc(q.body)}</div>
-    ${(q.imgs || []).length ? `<div class="row" style="gap:6px;flex-wrap:wrap">${(q.imgs || []).map((im, i) => `<a class="btn btn-outline btn-sm" href="/qfile/${im.id}" target="_blank">صورة ${i + 1}</a>`).join("")}</div>` : ""}
-    ${q.answer
-      ? `<div class="okbox" style="white-space:pre-wrap">${esc(q.answer)}</div><button class="btn btn-outline btn-sm" onclick="reAnswer(${q.id})">تعديل الرد</button>`
-      : `<textarea class="input" id="ans_${q.id}" rows="3" placeholder="اكتب الرد..."></textarea>
-         <div class="row" style="gap:8px"><button class="btn btn-primary btn-sm" onclick="answerQ(${q.id})">إرسال الرد</button>
-         <button class="btn btn-danger btn-sm" onclick="delQ(${q.id})">حذف السؤال</button></div>`}
-  </div>`;
+  const ths = H.threads || [];
   return `<h1>أسئلة الطلاب</h1>
-    <p class="muted small">الطلاب بيبعتوا أسئلتهم من صفحة «دعم علمي»، والرد بيظهرلهم فورًا بعد ما تحفظه.</p>
+    <p class="muted small">كل طالب ليه محادثة. الرسايل الجديدة بتبان في الجرس فوق.</p>
     <div class="grid g2" style="align-items:start">
-      <div class="col"><h2>جديدة (${open.length})</h2>${open.map(card).join("") || '<div class="empty">مفيش أسئلة جديدة</div>'}</div>
-      <div class="col"><h2>اترد عليها (${done.length})</h2>${done.slice(0, 20).map(card).join("") || '<div class="empty">مفيش</div>'}</div>
+      <div class="col"><h2>المحادثات (${ths.length})</h2>
+        ${ths.map((x) => `<div class="card col" style="gap:4px">
+          <div class="row between"><strong>${esc(x.name)}</strong>${x.unread ? `<span class="badge warn">${x.unread} جديد</span>` : ""}</div>
+          <div class="muted small mono">${esc(x.phone || "")} • صف ${x.grade || ""}</div>
+          <div class="muted small">${esc((x.last_body || "").slice(0, 70))}</div>
+          <button class="btn btn-outline btn-sm" onclick="openThread(${x.id})">فتح المحادثة</button>
+        </div>`).join("") || '<div class="empty">مفيش محادثات لسه</div>'}
+      </div>
+      <div class="col" id="threadBox"><div class="empty">اختار محادثة</div></div>
     </div>`;
 }
-window.answerQ = async (id) => {
-  const v = ($("#ans_" + id) || {}).value || "";
-  if (v.trim().length < 3) return toast("اكتب الرد الأول");
-  try { await call("answer_question", { id, answer: v }); toast("تم إرسال الرد"); await reload(); } catch (e) { toast(e.message); }
+window.openThread = async (id) => {
+  window.OPEN_THREAD = id;
+  const box = document.getElementById("threadBox");
+  if (box) box.innerHTML = '<div class="muted small">جارٍ التحميل…</div>';
+  try {
+    const r = await call("chat_thread", { thread: id });
+    const msgs = r.messages || [];
+    box.innerHTML = `<div class="card col" style="gap:10px">
+      <div class="chat-list">${msgs.map((m) => chatBubble(m, "teacher")).join("") || '<div class="empty">مفيش رسايل</div>'}</div>
+      <textarea class="input" id="tr_body" rows="3" placeholder="اكتب ردك..."></textarea>
+      <div class="row" style="gap:8px"><button class="btn btn-primary btn-sm" onclick="teacherReply()">إرسال الرد</button>
+        <button class="btn btn-outline btn-sm" onclick="openThread(${id})">تحديث</button></div>
+      <div id="trmsg"></div></div>`;
+    const list = box.querySelector(".chat-list"); if (list) list.scrollTop = list.scrollHeight;
+  } catch (e) { if (box) box.innerHTML = '<div class="err">' + esc(e.message) + "</div>"; }
 };
-window.reAnswer = async (id) => {
-  const q = (H.questions || []).find((x) => x.id === id);
-  const v = prompt("الرد الحالي:", q ? q.answer || "" : "");
-  if (v == null) return;
-  try { await call("answer_question", { id, answer: v }); toast("اتحدث"); await reload(); } catch (e) { toast(e.message); }
+window.teacherReply = async () => {
+  const v = ($("#tr_body") || {}).value || "";
+  if (!v.trim()) return toast("اكتب الرد");
+  try { await call("chat_reply", { thread: window.OPEN_THREAD, body: v }); await reload(); await openThread(window.OPEN_THREAD); }
+  catch (e) { const b = $("#trmsg"); if (b) b.innerHTML = '<div class="err">' + esc(e.message) + "</div>"; }
 };
-window.delQ = async (id) => { try { await call("delete_question", { id }); toast("اتحذف"); await reload(); } catch (e) { toast(e.message); } };
 function aiTab() {
   return `<h1>المساعد الذكي</h1>
     <div class="card col"><h3>مفتاح Claude</h3>
@@ -999,6 +1051,7 @@ window.addEventListener("hashchange", render);
 (async () => {
   try { H = await call("home"); } catch { H = null; }
   if (!H) { try { PUB = await call("pub"); } catch { PUB = null; } }
+  if (H && H.theme) document.documentElement.classList.toggle("dark", H.theme === "dark");
   render();
 })();
 

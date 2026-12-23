@@ -172,3 +172,15 @@ html.dark .chip.active{color:#003733}
 .c-body{display:flex;flex-direction:column;gap:2px;min-width:0}
 .support-fab{position:fixed;inset-inline-start:16px;bottom:84px;z-index:40;display:flex;flex-direction:column;align-items:center;gap:2px;background:var(--teal);color:#fff;border-radius:16px;padding:10px 12px;font-size:12px;font-weight:700;text-decoration:none;box-shadow:0 6px 18px rgba(0,0,0,.18)}
 @media (min-width:721px){.support-fab{bottom:24px}}
+
+/* شات الدعم العلمي */
+.chat-list{display:flex;flex-direction:column;gap:8px;max-height:420px;overflow:auto;padding:4px}
+.bubble{max-width:78%;padding:10px 12px;border-radius:14px;font-size:14px;line-height:1.7}
+.bubble.me{align-self:flex-start;background:var(--teal);color:#fff}
+.bubble.other{align-self:flex-end;background:var(--surface-2);border:1px solid var(--outline)}
+.bubble-who{font-size:11px;opacity:.85;margin-bottom:2px;font-weight:700}
+.bubble-time{font-size:10px;opacity:.75;margin-top:4px}
+.chat-composer{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--outline);padding-top:10px}
+.bell{position:relative;text-decoration:none;font-size:18px;padding:4px 6px}
+.bell .badge{position:absolute;top:-4px;inset-inline-end:-6px;font-size:10px;padding:1px 5px}
+html.dark .bubble.me{color:#04211F}
