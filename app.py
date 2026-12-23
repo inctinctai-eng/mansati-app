@@ -53,6 +53,7 @@ create table if not exists perms(user int primary key,p text);
 create table if not exists exams(lesson int primary key,pass int,q text,src text,minutes int default 0,title text);
 create table if not exists attempts(id integer primary key,user int,lesson int,pct int,created_at int,pending int default 0,mcq int default 0,essay_total int default 0,total_marks int default 0);
 create table if not exists essays(id integer primary key,attempt int,user int,lesson int,qindex int,text text,mark int,note text,created_at int,graded_at int);
+create table if not exists essay_imgs(id integer primary key,essay int,path text);
 create table if not exists parent_reports(id integer primary key,student int,kind text,message text,sent_at int,sent_by int,created_at int);
 create table if not exists prices(lesson int primary key,price int);
 create table if not exists pays(id integer primary key,user int,lesson int,price int,method text,sender text,img_path text,status text,created_at int,reviewed_by int,reviewed_at int,unique(user,lesson,status) on conflict ignore);
@@ -533,7 +534,32 @@ def api(c, path, d, u, ip=''):
             out['pays'] = [dict(r) for r in c.execute("select p.id,p.price,p.method,p.sender,p.img_path,u.name,u.phone,coalesce(l.title,cr.title,n.title) title from pays p join users u on u.id=p.user left join lessons l on l.id=p.lesson left join courses cr on (p.course is not null and cr.id=p.course) or (p.course is null and cr.legacy_plan=-p.lesson) left join plans n on n.id=-p.lesson where p.status='pending' order by p.id")]
             out['answers'] = [dict(r) for r in c.execute('select a.id,a.answer,u.name,l.title,h.q from answers a join users u on u.id=a.user join lessons l on l.id=a.lesson join hw h on h.lesson=a.lesson where a.mark is null')]
             out['orders'] = [dict(r) for r in c.execute("select o.id,o.address,o.status,u.name,u.phone,b.title,b.price from orders o join users u on u.id=o.user join booklets b on b.id=o.booklet where o.status!='delivered'")]
-            out['essays'] = [dict(r) for r in c.execute("select e.id,e.text,e.qindex,e.created_at,u.name student,l.title lesson,a.pct,a.total_marks,a.mcq,(select q from exams x where x.lesson=e.lesson) examq from essays e join users u on u.id=e.user join lessons l on l.id=e.lesson join attempts a on a.id=e.attempt where e.mark is null order by e.id")]
+            out['essays'] = [dict(r) for r in c.execute("select e.id,e.text,e.qindex,e.created_at,e.attempt,e.user,u.name student,l.title lesson,a.pct,a.total_marks,a.mcq,(select q from exams x where x.lesson=e.lesson) examq from essays e join users u on u.id=e.user join lessons l on l.id=e.lesson join attempts a on a.id=e.attempt where e.mark is null order by e.attempt, e.qindex, e.id")]
+            for e in out['essays']:
+                try:
+                    qs = json.loads(e.get('examq') or '[]')
+                    q = qs[e['qindex']] if e['qindex'] < len(qs) else {}
+                except Exception:
+                    q = {}
+                e['points'] = int(q.get('p', 4) or 4)
+                e['qtext'] = q.get('t', '')
+                e['imgs'] = [r[0] for r in c.execute('select id from essay_imgs where essay=?', (e['id'],))]
+                done = c.execute('select coalesce(sum(mark),0) v, count(*) n from essays where attempt=? and mark is not null', (e['attempt'],)).fetchone()
+                e['essay_done_pct'] = round((done['v'] or 0) / max(1, done['n']))
+                e['essay_graded'] = done['n'] or 0
+                try:
+                    e['essay_max'] = sum(int(x.get('p', 4) or 4) for x in qs if x.get('type') == 'essay')
+                except Exception:
+                    e['essay_max'] = 0
+                raw = 0
+                for row2 in c.execute('select qindex,mark from essays where attempt=? and mark is not null', (e['attempt'],)).fetchall():
+                    try:
+                        p2 = int(qs[row2['qindex']].get('p', 4) or 4)
+                    except Exception:
+                        p2 = 4
+                    raw += round((row2['mark'] or 0) / 100 * p2)
+                e['essay_raw'] = raw
+                e['pending_left'] = c.execute('select count(*) n from essays where attempt=? and mark is null', (e['attempt'],)).fetchone()['n']
             out['stats'] = {'students': c.execute("select count(*) n from users where role='student'").fetchone()['n'],
                             'pending': c.execute("select count(*) n from pays where status='pending'").fetchone()['n'],
                             'ungraded': c.execute("select count(*) n from essays where mark is null").fetchone()['n'],
@@ -765,8 +791,22 @@ def api(c, path, d, u, ip=''):
         except Exception:
             pass
         for i, txt in essays:
-            c.execute('insert into essays(attempt,user,lesson,qindex,text,created_at) values(?,?,?,?,?,?)',
-                      (cur.lastrowid, u['id'], l['id'], i, txt, int(time.time())))
+            ecur = c.execute('insert into essays(attempt,user,lesson,qindex,text,created_at) values(?,?,?,?,?,?)',
+                             (cur.lastrowid, u['id'], l['id'], i, txt, int(time.time())))
+            img = str(d.get('img%d' % i) or '')
+            if img:
+                m = re.fullmatch(r'data:image/(png|jpeg);base64,([A-Za-z0-9+/=]+)', img)
+                if m and len(img) < 3_200_000:
+                    try:
+                        raw = base64.b64decode(m.group(2) + '=' * (-len(m.group(2)) % 4), validate=False)
+                    except Exception:
+                        raw = b''
+                    if raw and len(raw) < 2_500_000:
+                        rel = os.path.join('essays', '%s.%s' % (secrets.token_hex(16), 'png' if m.group(1) == 'png' else 'jpg'))
+                        full = os.path.join(FILES, rel)
+                        os.makedirs(os.path.dirname(full), exist_ok=True)
+                        open(full, 'wb').write(raw)
+                        c.execute('insert into essay_imgs(essay,path) values(?,?)', (ecur.lastrowid, rel))
         return {'pct': pct, 'waiting_manual': bool(essays)}
 
     if path == 'pay' and not staff:
@@ -1615,6 +1655,11 @@ class H(BaseHTTPRequestHandler):
             need(u, 'سجّل الدخول', 401)
             row = c.execute('select * from questions where id=? and coalesce(img_path,\'\')<>\'\'', (token,)).fetchone()
             path = row['img_path'] if row else None
+            if not row:
+                ex2 = c.execute('select ei.path,e.user from essay_imgs ei join essays e on e.id=ei.essay where ei.id=?', (token,)).fetchone()
+                if ex2 and (u['role'] != 'student' or ex2['user'] == u['id']):
+                    row = {'user': ex2['user']}
+                    path = ex2['path']
             if not row:
                 ex = c.execute('select qi.path,q.user from question_imgs qi where qi.id=?', (token,)).fetchone()
                 if ex:
