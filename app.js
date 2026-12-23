@@ -494,29 +494,23 @@ function contentTab() {
         </div></td></tr>`).join("") || '<tr><td colspan="8" class="center muted">مفيش كورسات لسه</td></tr>'}
     </tbody></table></div>
     <h2>${ed.id ? "تعديل: " + esc(ed.title || "") : "إضافة كورس / حصة"}</h2>
-    <div class="grid g2">
-      <div class="card col">
-        <label class="field"><span>النوع</span><select id="cr_kind" onchange="courseKind()">
-          ${[["lesson", "حصة منفردة"], ["month", "شهر"], ["course", "كورس"]].map(([k, l]) => `<option value="${k}" ${kind === k ? "selected" : ""}>${l}</option>`).join("")}
-        </select></label>
-        <label class="field"><span>الصف</span><select id="cr_grade" onchange="courseKind()">
-          ${[[3, "الثالث الثانوي"], [2, "الثاني الثانوي"], [1, "الأول الثانوي"]].map(([g, l]) => `<option value="${g}" ${Number(grade) === g ? "selected" : ""}>${l}</option>`).join("")}
-        </select></label>
-        <label class="field"><span>العنوان</span><input class="input" id="cr_title" value="${esc(ed.title || "")}"></label>
-        <label class="field"><span>السعر (0 = غير محدد)</span><input class="input mono" id="cr_price" type="number" value="${ed.price ?? 0}"></label>
-        <label class="field"><span>مدة الإتاحة بالأيام</span><input class="input mono" id="cr_days" type="number" value="${ed.days ?? 30}"></label>
-        <label class="row small" style="gap:6px"><input type="checkbox" id="cr_free" ${ed.free ? "checked" : ""}> مجاني</label>
-        <div id="cr_lessons_box" class="col" style="gap:6px">${courseLessonsBox(kind, grade, ed.lessons)}</div>
-        <div class="row" style="gap:8px">
-          <button class="btn btn-primary" onclick="saveCourse()">${ed.id ? "حفظ التعديل" : "إضافة"}</button>
-          ${ed.id ? '<button class="btn btn-outline" onclick="cancelCourse()">إلغاء</button>' : ""}
-        </div>
-        <div id="crmsg"></div>
+    <div class="card col" style="max-width:680px;gap:12px">
+      <label class="field"><span>النوع</span><select id="cr_kind" onchange="courseKind()">
+        ${[["lesson", "حصة منفردة"], ["month", "شهر"], ["course", "كورس"]].map(([k, l]) => `<option value="${k}" ${kind === k ? "selected" : ""}>${l}</option>`).join("")}
+      </select></label>
+      <label class="field"><span>الصف</span><select id="cr_grade" onchange="courseKind()">
+        ${[[3, "الثالث الثانوي"], [2, "الثاني الثانوي"], [1, "الأول الثانوي"]].map(([g, l]) => `<option value="${g}" ${Number(grade) === g ? "selected" : ""}>${l}</option>`).join("")}
+      </select></label>
+      <label class="field"><span>اسم الكورس / الحصة</span><input class="input" id="cr_title" value="${esc(ed.title || "")}"></label>
+      <label class="field"><span>السعر (0 = غير محدد)</span><input class="input mono" id="cr_price" type="number" value="${ed.price ?? 0}"></label>
+      <label class="field"><span>مدة الإتاحة بالأيام</span><input class="input mono" id="cr_days" type="number" value="${ed.days ?? 30}"></label>
+      <label class="row small" style="gap:6px"><input type="checkbox" id="cr_free" ${ed.free ? "checked" : ""}> مجاني</label>
+      <div id="cr_lessons_box" class="col" style="gap:6px">${courseLessonsBox(kind, grade, ed.lessons)}</div>
+      <div class="row" style="gap:8px">
+        <button class="btn btn-primary" onclick="saveCourse()">${ed.id ? "حفظ التعديل" : "حفظ"}</button>
+        ${ed.id ? '<button class="btn btn-outline" onclick="cancelCourse()">إلغاء</button>' : ""}
       </div>
-      <div class="card col"><h3>أكواد تفعيل</h3>
-        <label class="field"><span>الحصة</span><select id="c_lesson">${(H.lessons || []).map((l) => `<option value="${l.id}">${esc(l.title)}</option>`).join("")}</select></label>
-        <label class="field"><span>العدد</span><input class="input mono" id="c_count" type="number" value="10"></label>
-        <button class="btn btn-primary" onclick="genCodes()">توليد</button><div id="codesOut"></div></div>
+      <div id="crmsg"></div>
     </div>`;
 }
 function aiTab() {
@@ -864,11 +858,15 @@ function essayQuestion(e) {
   try { const q = JSON.parse(e.examq || "[]")[e.qindex]; return q ? q.t : ""; } catch { return ""; }
 }
 function parentsTab() {
-  return `<h1>متابعة ولي الأمر</h1><div class="table-wrap"><table><thead><tr><th>الطالب</th><th>ولي الأمر</th><th>التقرير الجاهز</th><th>إجراء</th></tr></thead><tbody>
-    ${(H.students || []).map((s) => `<tr><td>${esc(s.name)}</td><td class="mono small">${esc(s.parent || "")}</td>
-      <td class="small" style="max-width:420px;white-space:pre-wrap">${esc(s.report || "")}</td>
-      <td><div class="row" style="gap:6px"><a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="https://wa.me/2${esc(s.parent)}?text=${encodeURIComponent(s.report || "")}">فتح واتساب</a>
-      <button class="btn btn-primary btn-sm" onclick="markSent(${s.id})">تم الإرسال</button></div></td></tr>`).join("")}
+  return `<h1>متابعة ولي الأمر</h1>
+    <p class="muted small">التقرير الأسبوعي بيتجهز لوحده لكل طالب من بيانات آخر ٧ أيام (امتحانات، واجبات، مدفوعات، ترتيبه). مفيش إرسال تلقائي — المدرس هو اللي بيفتح واتساب ويبعت.</p>
+    <div class="table-wrap"><table><thead><tr><th>الطالب</th><th>ولي الأمر</th><th>تقرير الأسبوع</th><th>إجراء</th></tr></thead><tbody>
+    ${(H.students || []).map((s) => `<tr><td>${esc(s.name)}<div class="muted small mono">${esc(s.phone || "")}</div></td>
+      <td class="mono small">${esc(s.parent || "")}</td>
+      <td class="small" style="max-width:460px;white-space:pre-wrap">${esc(s.week || "")}</td>
+      <td><div class="col" style="gap:6px">
+        <a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="https://wa.me/2${esc(s.parent || "")}?text=${encodeURIComponent(s.week || "")}">فتح واتساب</a>
+        <button class="btn btn-primary btn-sm" onclick="markSent(${s.id})">تم الإرسال</button></div></td></tr>`).join("")}
   </tbody></table></div>`;
 }
 function notesTab() {
@@ -919,7 +917,7 @@ window.markEssay = async (id) => {
   catch (e) { toast(e.message); }
 };
 window.markSent = async (student) => {
-  try { await call("parent_sent", { student, kind: "exam", message: "تم الإرسال" }); toast("تم"); }
+  try { await call("parent_sent", { student, kind: "week", message: "تقرير الأسبوع" }); toast("تم"); }
   catch (e) { toast(e.message); }
 };
 window.addBooklet = async () => {

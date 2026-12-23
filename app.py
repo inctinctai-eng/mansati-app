@@ -420,12 +420,46 @@ def api(c, path, d, u, ip=''):
             marks = {}
             for r in c.execute('select a.user,l.title,a.mark from answers a join lessons l on l.id=a.lesson'):
                 marks.setdefault(r['user'], []).append(dict(r))
+            wk_from = int(time.time()) - 7 * 86400
+            week = {}
+            for r in c.execute('''select a.user,count(*) n,round(avg(a.pct)) avg,max(a.pct) best,min(a.pct) worst
+                from attempts a where a.created_at>=? and a.pending=0 group by a.user''', (wk_from,)):
+                week[r['user']] = dict(r)
+            wbest = {}
+            for r in c.execute('''select a.user,l.title,a.pct from attempts a join lessons l on l.id=a.lesson
+                where a.created_at>=? and a.pending=0 order by a.pct desc''', (wk_from,)):
+                wbest.setdefault(r['user'], []).append(dict(r))
+            whw = {r['user']: r['n'] for r in c.execute('select user,count(*) n from answers where rowid in (select max(id) from answers group by user,lesson) group by user')}
+            wpay = {r['user']: r['v'] for r in c.execute("select user,coalesce(sum(price),0) v from pays where status='approved' and created_at>=? group by user", (wk_from,))}
+            wpend = {r['user']: r['n'] for r in c.execute('select user,count(*) n from essays where mark is null group by user')}
             for st in out['students']:
                 sc = scores.get(st['id'], [])
                 lines = ['تقرير الطالب ' + st['name']] + ['امتحان %s: %s%%' % (x['title'], x['best']) for x in sc]
                 lines += ['واجب %s: %s' % (x['title'], 'مستني التصحيح' if x['mark'] is None else '%s من 100' % x['mark']) for x in marks.get(st['id'], [])]
                 st['report'] = '\n'.join(lines if len(lines) > 1 else lines + ['لسه ماحلش أي امتحان أو واجب'])
                 st['stuck'] = [{'id': x['lesson'], 'title': x['title']} for x in sc if x['pass'] and x['tries'] >= 3 and (x['best'] or 0) < x['pass']]
+                w = week.get(st['id'])
+                ranked = wbest.get(st['id'], [])
+                avg_all = round(sum(x['best'] for x in sc) / len(sc)) if sc else 0
+                rk = next((n for n, b in enumerate(board(c, st['grade']), 1) if b['id'] == st['id']), None)
+                lines = ['تقرير الأسبوع — %s' % st['name'], 'الصف %s' % ({3: 'الثالث', 2: 'الثاني', 1: 'الأول'}[st['grade']] or ''), '']
+                if w:
+                    lines.append('امتحانات الأسبوع: %d — المتوسط %s%%' % (w['n'], w['avg']))
+                    if ranked:
+                        lines.append('أعلى حصة: %s (%s%%)' % (ranked[0]['title'], ranked[0]['pct']))
+                        if len(ranked) > 1:
+                            lines.append('أقل حصة: %s (%s%%)' % (ranked[-1]['title'], ranked[-1]['pct']))
+                else:
+                    lines.append('امتحانات الأسبوع: مفيش امتحانات اتحلت الأسبوع ده')
+                lines.append('واجبات: %d — %d مستني التصحيح' % (whw.get(st['id'], 0), wpend.get(st['id'], 0)))
+                if wpay.get(st['id']):
+                    lines.append('مدفوعات الأسبوع: %s ج.م' % wpay[st['id']])
+                lines.append('المتوسط العام: %s%% — ترتيبه في الصف: %s' % (avg_all, ('#' + str(rk)) if rk else '—'))
+                if st['stuck']:
+                    lines.append('محتاج مراجعة: ' + '، '.join(x['title'] for x in st['stuck'][:3]))
+                lines.append('')
+                lines.append('منصة منصتي — تقرير تلقائي للمدرس')
+                st['week'] = '\n'.join(lines)
             out['board'] = {g: [{'name': r['name'], 'points': r['points'], 'gov': r['gov']} for r in board(c, g)[:10]] for g in (1, 2, 3)}
             out['exam_info'] = {r['lesson']: {'pass': r['pass'], 'q': len(parse_exam(r['q'] or '')), 'text': exam_text(r['src'], r['q'])[:4000], 'minutes': r['minutes'] or 0, 'title': r['title'] or ''} for r in c.execute('select lesson,pass,q,src,minutes,title from exams')}
             out['codes'] = [dict(r) for r in c.execute("""
