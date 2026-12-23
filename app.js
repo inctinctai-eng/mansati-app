@@ -632,19 +632,53 @@ window.editPrice = (id) => { const v = prompt("السعر بالجنيه"); if (
 window.setPriceValue = async (id, price) => { try { await call("price", { lesson: id, price }); toast("تم تحديث السعر"); await reload(); } catch (e) { toast(e.message); } };
 window.editExam = (id) => { location.hash = "#/admin/exams"; setTimeout(function () { var s = document.getElementById("e_lesson"); if (s) s.value = String(id); }, 300); };
 function examsTab() {
+  const ex = H.exam_info || {};
+  const withExam = (H.lessons || []).filter((l) => ex[l.id]);
   return `<h1>الامتحانات والواجبات</h1>
     <div class="grid g2">
       <div class="card col"><h3>امتحان أو واجب</h3>
-        <label class="field"><span>الحصة</span><select id="e_lesson">${(H.lessons || []).map((l) => `<option value="${l.id}">${esc(l.title)}</option>`).join("")}</select></label>
+        <label class="field"><span>الحصة</span><select id="e_lesson" onchange="loadExam()">${(H.lessons || []).map((l) => `<option value="${l.id}">${esc(l.title)}</option>`).join("")}</select></label>
         <label class="field"><span>درجة النجاح %</span><input class="input mono" id="e_pass" type="number" value="60"></label>
-        <label class="field"><span>الأسئلة</span><textarea id="e_text" rows="10" placeholder="سؤال اختيار:\nاختيار\n*الإجابة الصح\n\nسؤال مقالي (سطر واحد بس):\nفسّر العلاقة بين القوة الدافعة وفرق الجهد"></textarea></label>
+        <label class="field"><span>الأسئلة</span><textarea id="e_text" rows="10" oninput="previewExam()" placeholder="سؤال اختيار:
+اختيار
+*الإجابة الصح
+
+سؤال مقالي (سطر واحد بس):
+فسّر العلاقة بين القوة الدافعة وفرق الجهد"></textarea></label>
         <p class="hint">سطر واحد = سؤال مقالي (4 درجات، تصحيح يدوي). سطر + اختيارات = اختياري (درجة لكل سؤال).</p>
-        <button class="btn btn-primary" onclick="setExam()">حفظ الامتحان</button></div>
-      <div class="card col"><h3>الحصص والأسعار</h3>
-        <div class="list">${(H.lessons || []).map((l) => `<div class="item"><div class="grow"><div class="t">${esc(l.title)}</div><div class="muted small">صف ${l.grade} • ${l.free ? "مجاني" : money(l.price)}</div></div>
-          <button class="btn btn-outline btn-sm" onclick="setPriceFor(${l.id})">سعر</button></div>`).join("")}</div></div>
+        <div id="examPreview" class="card flat col" style="gap:6px"></div>
+        <button class="btn btn-primary" onclick="setExam()">حفظ ونشر الامتحان</button></div>
+      <div class="card col"><h3>امتحانات منشورة (${withExam.length})</h3>
+        <div class="list">${withExam.map((l) => `<div class="item"><div class="grow"><div class="t">${esc(l.title)}</div>
+          <div class="muted small">${ex[l.id].q} سؤال • نجاح ${ex[l.id].pass}%</div></div>
+          <button class="btn btn-outline btn-sm" onclick="openExam(${l.id})">تعديل</button></div>`).join("") || '<p class="muted small">مفيش امتحانات منشورة لسه.</p>'}</div></div>
     </div>`;
 }
+window.previewExam = () => {
+  const box = document.getElementById("examPreview");
+  if (!box) return;
+  const raw = ($("#e_text").value || "").trim();
+  if (!raw) { box.innerHTML = '<span class="muted small">مفيش أسئلة — اكتب سؤال واختياراته فوق.</span>'; return; }
+  const blocks = raw.split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean);
+  box.innerHTML = blocks.map((b, i) => {
+    const lines = b.split("\n").map((x) => x.trim()).filter(Boolean);
+    if (lines.length === 1) return `<div class="small"><strong>${i + 1}.</strong> ${esc(lines[0])} <span class="badge warn">مقالي — تصحيح يدوي</span></div>`;
+    const opts = lines.slice(1).map((o) => o.startsWith("*") ? `<span class="badge ok">${esc(o.slice(1))}</span>` : `<span class="muted small">${esc(o)}</span>`).join(" • ");
+    return `<div class="small"><strong>${i + 1}.</strong> ${esc(lines[0])}<div style="margin-top:2px">${opts}</div></div>`;
+  }).join("");
+};
+window.loadExam = () => {
+  const id = Number($("#e_lesson").value);
+  const info = (H.exam_info || {})[id];
+  $("#e_text").value = info ? info.text : "";
+  $("#e_pass").value = info ? info.pass : 60;
+  previewExam();
+};
+window.openExam = (id) => {
+  const s = document.getElementById("e_lesson");
+  if (s) { s.value = String(id); loadExam(); }
+  window.scrollTo(0, 0);
+};
 function gradingTab() {
   const list = H.essays || [];
   return `<h1>التصحيح اليدوي</h1>
