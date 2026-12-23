@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: mansati
+    runtime: python
+    plan: free
+    buildCommand: "true"
+    startCommand: "python app.py"
+    envVars:
+      - key: HTTPS
+        value: "1"
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+      - key: SUPA_URL
+        value: "https://qoduffcenhheosawiekq.supabase.co"
+      - key: SUPA_KEY
+        sync: false
+      - key: TEACHER_PASSWORD
+        sync: false
