@@ -94,7 +94,7 @@ function render() {
   if (H.role === "student") return paint(studentView(hash));
   return paint(adminView(hash));
 }
-function paint(html) { $("#app").innerHTML = html; window.scrollTo(0, 0); const ob = document.getElementById("openBox"); if (ob) openLesson(Number(ob.dataset.lesson)); if (document.getElementById("resultsBox")) loadResults(); if (document.getElementById("mistakesBox")) loadMistakes(); if (document.getElementById("chatBox")) loadChat(); if (document.getElementById("itemBox")) loadItem(); if (document.getElementById("examBuilder")) loadExam(); }
+function paint(html) { $("#app").innerHTML = html; window.scrollTo(0, 0); const ob = document.getElementById("openBox"); if (ob) openLesson(Number(ob.dataset.lesson)); if (document.getElementById("resultsBox")) loadResults(); if (document.getElementById("mistakesBox")) loadMistakes(); if (document.getElementById("chatBox")) loadChat(); if (document.getElementById("itemBox")) loadItem(); if (document.getElementById("examBuilder")) loadExam(); if (document.getElementById("reviewBox")) loadReview(); }
 function chatBubble(m, me) {
   const mine = (me === "student" ? m.role === "student" : m.role === "teacher");
   const who = m.role === "teacher" ? "المدرس" : "الطالب";
@@ -200,6 +200,42 @@ window.submitQuiz = async (id, n) => {
     await reload();
   } catch (e) { toast(e.message); }
 };
+async function loadReview() {
+  const box = document.getElementById("reviewBox");
+  if (!box) return;
+  try {
+    const r = await call("attempt_review", { attempt: window.REV_ID });
+    const a = r.attempt || {};
+    const qs = r.questions || [];
+    const got = Math.round((Number(a.mcq || 0) + Number(a.essay_total || 0)) * 100) / 100;
+    box.innerHTML = `<div class="card col" style="gap:8px">
+        <div class="row between wrap"><strong>${esc(a.title || "الامتحان")}</strong>
+          <span class="mono">${got} من ${a.total_marks} (${a.pct}%)</span></div>
+        <div class="muted small">اختياري ${a.mcq} + مقالي ${Math.round(Number(a.essay_total || 0) * 100) / 100}</div>
+      </div>
+      <div class="col" style="gap:12px;margin-top:12px">${qs.map((q, i) => {
+        if (q.type === "essay") {
+          return `<div class="card flat col" style="gap:6px">
+            <div class="row between wrap"><strong>سؤال ${i + 1} — مقالي</strong>
+              <span class="mono">${q.got === null || q.got === undefined ? "بيتصحح" : q.got + " من " + q.p}</span></div>
+            <div style="white-space:pre-wrap;font-weight:600">${esc(q.t)}</div>
+            <div class="muted small">إجابتك</div>
+            <div class="answer-box" style="white-space:pre-wrap">${esc(q.text || "")}</div>
+            ${q.note ? `<div class="small">ملاحظة المدرس: ${esc(q.note)}</div>` : ""}
+          </div>`;
+        }
+        const cls = q.ok ? "okbox" : "err";
+        return `<div class="card flat col" style="gap:6px">
+          <div class="row between wrap"><strong>سؤال ${i + 1} — اختياري</strong>
+            <span class="badge ${q.ok ? "ok" : "err"}">${q.ok ? "صح +" + q.p : "غلط 0 من " + q.p}</span></div>
+          <div style="white-space:pre-wrap;font-weight:600">${esc(q.t)}</div>
+          <div class="col" style="gap:4px">${(q.options || []).map((o, k) => `<div class="small ${k === q.correct_index ? "okbox" : (k === q.mine_index ? "err" : "")}" style="padding:4px 8px;border-radius:8px">
+            ${k === q.correct_index ? "✓ " : k === q.mine_index ? "✗ " : "• "}${esc(o)}${k === q.mine_index ? " (اللي اخترته)" : ""}${k === q.correct_index ? " (الصح)" : ""}</div>`).join("")}</div>
+          ${q.explain ? `<div class="small muted" style="white-space:pre-wrap">ليه؟ ${esc(q.explain)}</div>` : ""}
+        </div>`;
+      }).join("")}</div>`;
+  } catch (e) { box.innerHTML = '<div class="err">' + esc(e.message) + "</div>"; }
+}
 async function loadMistakes() {
   const box = document.getElementById("mistakesBox");
   if (!box) return;
@@ -214,8 +250,11 @@ async function loadMistakes() {
         <div style="white-space:pre-wrap;font-weight:600">${esc(m.question)}</div>
         ${m.type === "mcq"
           ? `<div class="small">إجابتك: <span style="color:var(--error)">${esc(m.mine || "مفيش")}</span></div>
-             <div class="small">الصح: <span style="color:var(--success)">${esc(m.right)}</span></div>`
-          : `<div class="small">إجابتك المقالية: <span class="muted">${esc((m.chosen || "").slice(0, 300))}</span></div>`}
+             <div class="small">الصح: <span style="color:var(--success)">${esc(m.right)}</span></div>
+             ${m.explain ? `<div class="small muted" style="white-space:pre-wrap">ليه؟ ${esc(m.explain)}</div>` : ""}`
+          : `<div class="small">إجابتك المقالية: <span class="muted">${esc((m.chosen || "").slice(0, 300))}</span></div>
+             ${m.got !== undefined && m.got !== null ? `<div class="small">الدرجة: <span class="mono">${m.got}</span></div>` : ""}
+             ${m.note ? `<div class="small muted">ملاحظة المدرس: ${esc(m.note)}</div>` : ""}`}
       </div>`).join("")}</div></section>`).join("");
   } catch (e) { box.innerHTML = '<div class="err">' + esc(e.message) + "</div>"; }
 }
@@ -474,6 +513,12 @@ function studentView(hash) {
       </div>
       ${cta}
     </div>`, "#/lessons");
+  }
+  const rev = hash.match(/^#\/review\/(\d+)/);
+  if (rev) {
+    window.REV_ID = Number(rev[1]);
+    return studentShell(`<div class="col" style="gap:14px"><h1>مراجعة الامتحان</h1>
+      <div id="reviewBox"><div class="empty">جارٍ التحميل…</div></div></div>`, "#/results");
   }
   if (hash.startsWith("#/mistakes")) {
     return studentShell(`<div class="col" style="gap:14px"><h1>أخطائي</h1>
@@ -765,7 +810,7 @@ async function loadResults() {
       <div class="grid g3"><div class="stat"><div class="k">${r.average}%</div><div class="l">المعدل التراكمي</div></div>
         <div class="stat"><div class="k">${r.rank ? `<span dir="ltr">#${r.rank}</span>` : "—"}</div><div class="l">ترتيبك</div></div>
         <div class="stat"><div class="k">${Math.round(r.points || 0)}</div><div class="l">النقاط</div></div></div>
-      <div class="table-wrap"><table><thead><tr><th>الاختبار</th><th>التاريخ</th><th>الدرجة</th><th>الحالة</th></tr></thead><tbody>
+      <div class="table-wrap"><table><thead><tr><th>الاختبار</th><th>التاريخ</th><th>الدرجة</th><th>الحالة</th><th></th></tr></thead><tbody>
       ${(r.attempts || []).map((a) => {
         const essayGot = Number(a.essay_total || 0);
         const total = Number(a.total_marks || 0);
@@ -774,8 +819,9 @@ async function loadResults() {
         <td class="mono">${a.pending
           ? `اختياري ${a.mcq} من ${total}`
           : `${got} من ${total} (${a.pct}%)`}</td>
-        <td>${a.pending ? '<span class="badge warn">المقالي بيتصحح — الاختياري محسوب</span>' : a.pct >= 60 ? '<span class="badge ok">ناجح</span>' : '<span class="badge err">لم تنجح</span>'}</td></tr>`;
-      }).join("") || '<tr><td colspan="4" class="center muted">لا توجد نتائج بعد</td></tr>'}
+        <td>${a.pending ? '<span class="badge warn">المقالي بيتصحح — الاختياري محسوب</span>' : a.pct >= 60 ? '<span class="badge ok">ناجح</span>' : '<span class="badge err">لم تنجح</span>'}</td>
+        <td>${a.pending ? "" : `<a class="btn btn-outline btn-sm" href="#/review/${a.id}">راجع الامتحان</a>`}</td></tr>`;
+      }).join("") || '<tr><td colspan="5" class="center muted">لا توجد نتائج بعد</td></tr>'}
       </tbody></table></div>`;
   } catch (e) { const b = document.getElementById("resultsBox"); if (b) b.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
 }
@@ -1245,7 +1291,7 @@ window.addLesson = async () => {
 };
 window.setPrice = async () => { try { await call("price", { lesson: Number($("#p_lesson").value), price: Number($("#p_price").value) }); toast("تم"); await reload(); } catch (e) { toast(e.message); } };
 window.setExam = async () => {
-  const Q = (window.EXQ || []).map((q) => ({ type: q.type, t: (q.t || "").trim(), p: Number(q.p) || 0, o: (q.o || []).slice(), c: Number(q.c) || 0 }));
+  const Q = (window.EXQ || []).map((q) => ({ type: q.type, t: (q.t || "").trim(), p: Number(q.p) || 0, o: (q.o || []).slice(), c: Number(q.c) || 0, e: (q.e || "").trim() }));
   if (!Q.length) { toast("ضيف سؤال واحد على الأقل"); return; }
   for (const q of Q) {
     if (q.t.length < 3) { toast("فيه سؤال من غير نص"); return; }
@@ -1464,7 +1510,7 @@ async function loadResults() {
       <div class="grid g3"><div class="stat"><div class="k">${r.average}%</div><div class="l">المعدل التراكمي</div></div>
         <div class="stat"><div class="k">${r.rank ? `<span dir="ltr">#${r.rank}</span>` : "—"}</div><div class="l">ترتيبك</div></div>
         <div class="stat"><div class="k">${Math.round(r.points || 0)}</div><div class="l">النقاط</div></div></div>
-      <div class="table-wrap"><table><thead><tr><th>الاختبار</th><th>التاريخ</th><th>الدرجة</th><th>الحالة</th></tr></thead><tbody>
+      <div class="table-wrap"><table><thead><tr><th>الاختبار</th><th>التاريخ</th><th>الدرجة</th><th>الحالة</th><th></th></tr></thead><tbody>
       ${(r.attempts || []).map((a) => {
         const essayGot = Number(a.essay_total || 0);
         const total = Number(a.total_marks || 0);
@@ -1473,8 +1519,9 @@ async function loadResults() {
         <td class="mono">${a.pending
           ? `اختياري ${a.mcq} من ${total}`
           : `${got} من ${total} (${a.pct}%)`}</td>
-        <td>${a.pending ? '<span class="badge warn">المقالي بيتصحح — الاختياري محسوب</span>' : a.pct >= 60 ? '<span class="badge ok">ناجح</span>' : '<span class="badge err">لم تنجح</span>'}</td></tr>`;
-      }).join("") || '<tr><td colspan="4" class="center muted">لا توجد نتائج بعد</td></tr>'}
+        <td>${a.pending ? '<span class="badge warn">المقالي بيتصحح — الاختياري محسوب</span>' : a.pct >= 60 ? '<span class="badge ok">ناجح</span>' : '<span class="badge err">لم تنجح</span>'}</td>
+        <td>${a.pending ? "" : `<a class="btn btn-outline btn-sm" href="#/review/${a.id}">راجع الامتحان</a>`}</td></tr>`;
+      }).join("") || '<tr><td colspan="5" class="center muted">لا توجد نتائج بعد</td></tr>'}
       </tbody></table></div>`;
   } catch (e) { const b = document.getElementById("resultsBox"); if (b) b.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
 }
@@ -1561,7 +1608,7 @@ function examsTab() {
 }
 window.EXQ = [];
 window.addQuestion = (type) => {
-  window.EXQ.push(type === "essay" ? { type: "essay", t: "", p: 4 } : { type: "mcq", t: "", o: ["", ""], c: 0, p: 1 });
+  window.EXQ.push(type === "essay" ? { type: "essay", t: "", p: 4 } : { type: "mcq", t: "", o: ["", ""], c: 0, p: 1, e: "" });
   renderExamBuilder();
 };
 window.delQ = (i) => { window.EXQ.splice(i, 1); renderExamBuilder(); };
@@ -1602,6 +1649,8 @@ function renderExamBuilder() {
         </div>`).join("")}
         <div class="row wrap" style="gap:8px;align-items:center"><button class="btn btn-outline btn-sm" onclick="addOpt(${i})">+ اختيار</button>
           <span class="muted small">الدائرة اللي جنب الاختيار = الإجابة الصح</span></div>
+        <label class="field"><span>ليه الإجابة دي صح؟ (وبيّن ليه الباقي غلط)</span>
+          <textarea class="input" rows="2" placeholder="مثال: قانون أوم بيقول الجهد = التيار × المقاومة، فالعلاقة طردية" oninput="EXQ[${i}].e=this.value">${esc(q.e || "")}</textarea></label>
       </div>` : `<div class="muted small">سؤال مقالي — الطالب يكتب إجابته والمدرس يصححها بنفسه.</div>`}
     </div>`).join("") || '<p class="muted small">مفيش أسئلة — اضغط "+ سؤال اختياري" أو "+ سؤال مقالي".</p>';
   window.refreshExamTotal();
@@ -1615,6 +1664,7 @@ window.loadExam = () => {
     p: Number(q.p || (q.type === "essay" ? 4 : 1)),
     o: (q.o || []).slice(),
     c: Number(q.c || 0),
+    e: q.e || "",
   }));
   $("#e_pass").value = info ? info.pass : 60;
   const t = document.getElementById("e_title"), m = document.getElementById("e_minutes");

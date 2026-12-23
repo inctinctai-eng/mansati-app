@@ -949,8 +949,9 @@ def api(c, path, d, u, ip=''):
     if path == 'mistakes' and not staff:
         rows = []
         exams = {}
-        for r in c.execute('''select aa.*, l.title, a.created_at, a.pct from attempt_answers aa
+        for r in c.execute('''select aa.*, l.title, a.created_at, a.pct, e.mark emark, e.note enote from attempt_answers aa
             join attempts a on a.id=aa.attempt join lessons l on l.id=aa.lesson
+            left join essays e on e.attempt=aa.attempt and e.qindex=aa.qindex
             where aa.user=? order by aa.attempt desc, aa.qindex''', (u['id'],)):
             d = dict(r)
             if d['lesson'] not in exams:
@@ -965,6 +966,7 @@ def api(c, path, d, u, ip=''):
                 continue
             d['question'] = q.get('t', '')
             d['type'] = q.get('type', 'mcq')
+            d['explain'] = q.get('e', '')
             if d['type'] == 'mcq':
                 opts = q.get('o') or []
                 d['right'] = opts[q.get('c', 0)] if 0 <= q.get('c', 0) < len(opts) else ''
@@ -972,8 +974,55 @@ def api(c, path, d, u, ip=''):
                 d['mine'] = opts[int(ch)] if ch.isdigit() and int(ch) < len(opts) else ch
                 if d.get('ok'):
                     continue
+            else:
+                # المقالي بيدخل الأخطاء بس لو الدرجة ناقصة وبعد التصحيح
+                if d.get('emark') is None or (d.get('emark') or 0) >= 100:
+                    continue
+                d['note'] = d.get('enote') or ''
+                try:
+                    d['got'] = round((d.get('emark') or 0) / 100 * float(q.get('p', 4) or 4), 2)
+                except Exception:
+                    d['got'] = None
             rows.append(d)
         return {'mistakes': rows[:200]}
+
+    if path == 'attempt_review' and not staff:
+        a = c.execute('select * from attempts where id=? and user=?', (num('attempt'), u['id'])).fetchone()
+        need(a, 'الامتحان مش موجود')
+        ex = c.execute('select q,title from exams where lesson=?', (a['lesson'],)).fetchone()
+        try:
+            qs = json.loads(ex['q']) if ex and ex['q'] else []
+        except Exception:
+            qs = []
+        ans = {r['qindex']: dict(r) for r in c.execute('select * from attempt_answers where attempt=?', (a['id'],))}
+        es = {r['qindex']: dict(r) for r in c.execute('select * from essays where attempt=?', (a['id'],))}
+        out = []
+        for i, q in enumerate(qs):
+            typ = q.get('type', 'mcq')
+            p = float(q.get('p', 1) or 1)
+            item = {'i': i, 'type': typ, 't': q.get('t', ''), 'p': p}
+            if typ == 'essay':
+                e = es.get(i) or {}
+                item['text'] = e.get('text', '')
+                item['mark'] = e.get('mark')
+                item['note'] = e.get('note', '')
+                item['got'] = round((e.get('mark') or 0) / 100 * p, 2) if e.get('mark') is not None else None
+            else:
+                opts = q.get('o') or []
+                ci = int(q.get('c', 0) or 0)
+                ch = str((ans.get(i) or {}).get('chosen') or '')
+                item['options'] = opts
+                item['correct'] = opts[ci] if 0 <= ci < len(opts) else ''
+                item['correct_index'] = ci
+                item['mine'] = opts[int(ch)] if ch.isdigit() and int(ch) < len(opts) else ch
+                item['mine_index'] = int(ch) if ch.isdigit() else -1
+                item['ok'] = bool((ans.get(i) or {}).get('ok'))
+                item['explain'] = q.get('e', '')
+            out.append(item)
+        return {'attempt': {'id': a['id'], 'pct': a['pct'], 'pending': a['pending'], 'mcq': a['mcq'],
+                            'essay_total': a['essay_total'], 'total_marks': a['total_marks'],
+                            'created_at': a['created_at'], 'title': (ex['title'] if ex else '') or ''},
+                'questions': out}
 
     if path == 'ask' and not staff:
         rate('ask:%d' % u['id'], 10, 3600)
@@ -1143,7 +1192,7 @@ def api(c, path, d, u, ip=''):
                 except Exception:
                     ci = -1
                 need(0 <= ci < len(opts), 'اختار الإجابة الصح لكل سؤال اختياري')
-                out_q.append({'t': t, 'type': 'mcq', 'o': opts, 'c': ci, 'p': p})
+                out_q.append({'t': t, 'type': 'mcq', 'o': opts, 'c': ci, 'p': p, 'e': str(x.get('e') or '').strip()[:2000]})
         need(sum(1 for x in out_q if x['type'] == 'essay') <= 20, 'أقصى 20 سؤال مقالي')
         mins = max(0, min(240, num('minutes') if d.get('minutes') else 0))
         c.execute('insert or replace into exams(lesson,pass,q,src,minutes,title) values(?,?,?,?,?,?)',
