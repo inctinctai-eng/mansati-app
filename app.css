@@ -132,3 +132,4 @@ html.dark .chip.active{color:#003733}
 .opt input{accent-color:var(--teal);width:18px;height:18px}
 .opt strong{margin-inline-start:auto}
 .opt:has(input:checked){border-color:var(--teal);background:var(--surface-3)}
+.badge{white-space:nowrap}

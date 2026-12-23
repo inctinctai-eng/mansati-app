@@ -7,6 +7,7 @@ const dOnly = (s) => (s ? new Date(s).toLocaleDateString("ar-EG", { day: "numeri
 let H = null;      // home payload
 let TAB = "payments";
 const S = { name: "منصتي", teacher: "المدرس", numbers: "" };
+function arPlural(n, one, two, many) { return n === 1 ? one : n === 2 ? two : (n >= 3 && n <= 10 ? many : one); }
 
 function toast(m, ms = 2600) { const t = $("#toast"); t.textContent = m; t.classList.add("show"); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove("show"), ms); }
 function theme() { document.documentElement.classList.toggle("dark"); localStorage.setItem("mns_theme", document.documentElement.classList.contains("dark") ? "dark" : "light"); if (H) render(); }
@@ -136,7 +137,7 @@ function studentView(hash) {
     const doneCount = ls.filter((l) => l.exam && l.exam.passed).length;
     return studentShell(`<div class="col">
       <div class="row between wrap"><div><h1>كورس الصف ${g === 1 ? "الأول" : g === 2 ? "الثاني" : "الثالث"} الثانوي</h1>
-        <div class="muted small">${ls.length} حصة • ${openCount} مفتوحة • ${doneCount} خلصتها</div></div>
+        <div class="muted small">${ls.length} ${arPlural(ls.length, "حصة", "حصتين", "حصص")} • ${openCount} مفتوحة • ${doneCount} خلصتها</div></div>
         <a class="btn btn-outline btn-sm" href="#/lessons">رجوع</a></div>
       <div class="list">${ls.map((l) => `<div class="item">
         <div class="grow"><div class="t">${esc(l.title)}</div>
@@ -229,7 +230,7 @@ function studentView(hash) {
     const doneCount = ls.filter((l) => l.exam && l.exam.passed).length;
     return studentShell(`<div class="col">
       <div class="row between wrap"><div><h1>كورس الصف ${g === 1 ? "الأول" : g === 2 ? "الثاني" : "الثالث"} الثانوي</h1>
-        <div class="muted small">${ls.length} حصة • ${openCount} مفتوحة • ${doneCount} خلصتها</div></div>
+        <div class="muted small">${ls.length} ${arPlural(ls.length, "حصة", "حصتين", "حصص")} • ${openCount} مفتوحة • ${doneCount} خلصتها</div></div>
         <a class="btn btn-outline btn-sm" href="#/lessons">رجوع</a></div>
       <div class="list">${ls.map((l) => `<div class="item">
         <div class="grow"><div class="t">${esc(l.title)}</div>
@@ -442,7 +443,7 @@ function contentTab() {
     </tbody></table></div>`;
 }
 function aiTab() {
-  return `<h1>المساعد</h1>
+  return `<h1>المساعد الذكي</h1>
     <div class="card col"><h3>مفتاح Claude</h3>
       <div class="row" style="gap:8px"><input class="input mono" id="ai_key" type="password" placeholder="sk-ant-..."><button class="btn btn-primary" onclick="saveKey()">حفظ</button></div>
       <p class="muted small">المفتاح بيتخزن على السيرفر بس ومش بيرجع للمتصفح.</p></div>
