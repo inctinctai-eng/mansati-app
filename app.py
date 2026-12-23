@@ -45,6 +45,7 @@ create table if not exists question_imgs(id integer primary key,question int,pat
 create table if not exists threads(id integer primary key,user int unique,created_at int,last_at int,student_seen int default 0,teacher_seen int default 0);
 create table if not exists messages(id integer primary key,thread int,sender int,role text,body text,reply_to int,created_at int);
 create table if not exists message_imgs(id integer primary key,message int,path text);
+create table if not exists lesson_opens(user int, lesson int, n int default 0, last_at int, primary key(user,lesson));
 create table if not exists lesson_items(id integer primary key,lesson int,kind text,title text,video text,minutes int default 0,q text,lock int default 0,sort int default 0,created_at int);
 create table if not exists item_hw(id integer primary key,item int,title text,video text,sort int default 0);
 create table if not exists item_progress(id integer primary key,user int,item int,lesson int,done int default 0,score int,at int,unique(user,item));
@@ -154,6 +155,9 @@ def init():
         ucols = {r['name'] for r in c.execute('pragma table_info(users)')}
         if 'created_at' not in ucols:
             c.execute('alter table users add column created_at integer')
+        lcols = {r['name'] for r in c.execute('pragma table_info(lessons)')}
+        if 'hidden' not in lcols:
+            c.execute('alter table lessons add column hidden integer default 0')
         ccols = {r['name'] for r in c.execute('pragma table_info(courses)')}
         if 'old_price' not in ccols:
             c.execute('alter table courses add column old_price integer default 0')
@@ -231,12 +235,13 @@ PERM_ACTIONS = {
     'logo': 'content', 'course_save': 'content', 'hero_photo': 'content', 'contact_save': 'content', 'contact_del': 'content',
     'answer_question': 'content', 'delete_question': 'content',
     'pay_methods': 'content',
+    'lesson_hide': 'content', 'reopen_lesson': 'students',
 }
 TEACHER_ONLY = {'apikey', 'chat', 'approve'}
 # أعمال الأدمن بس: شكل المنصة ونصوصها وأرقام الدفع والحسابات
 ADMIN_ONLY = {'settings', 'numbers', 'logo', 'hero_photo', 'contact_save', 'contact_del', 'apikey',
               'assistant', 'remove_assistant', 'setpass', 'kick', 'discount', 'grant', 'reset', 'decide',
-              'pay_methods', 'accent'}
+              'pay_methods', 'accent', 'reopen_lesson', 'open_limit'}
 
 def perms_of(c, u):
     if u['role'] == 'admin':
@@ -308,7 +313,7 @@ def lessons_for(c, u):
     rows = c.execute("""
       select l.*, coalesce(p.price,0) as price,
         (select 1 from pays y where y.user=:uid and y.lesson=l.id and y.status='pending') as pending
-      from lessons l left join prices p on p.lesson=l.id where l.grade=:g order by l.id""",
+      from lessons l left join prices p on p.lesson=l.id where l.grade=:g and coalesce(l.hidden,0)=0 order by l.id""",
       {'uid': u['id'], 'g': u['grade']}).fetchall()
     out, blocked = [], {}
     unlocked = unlocked_lessons(c, u['id'])
@@ -335,6 +340,8 @@ def lessons_for(c, u):
         if h and l['open']:
             a = c.execute('select answer,mark,note from answers where user=? and lesson=?', (u['id'], l['id'])).fetchone()
             l['hw'] = {'q': h['q'], 'done': dict(a) if a else None}
+        rr = c.execute('select n from lesson_opens where user=? and lesson=?', (u['id'], l['id'])).fetchone()
+        l['opens_used'] = int(rr['n'] if rr else 0)
         l['pdf'] = bool(l['open'] and c.execute('select 1 from pdfs where lesson=?', (l['id'],)).fetchone())
         if not l['open']: l['video'] = None
         out.append(l)
@@ -682,6 +689,28 @@ def api(c, path, d, u, ip=''):
         need(cur.rowcount, 'الكود غير صالح لصفك أو مستخدم')
         audit(c, u, 'redeem', code)
         return {}
+
+    if path == 'open_lesson' and not staff:
+        lid = num('lesson')
+        l = c.execute('select * from lessons where id=? and grade=?', (lid, u['grade'])).fetchone()
+        need(l, 'الحصة غير موجودة')
+        need(bool(l['free']) or lid in unlocked_lessons(c, u['id']), 'الحصة مقفولة', 403)
+        r0 = c.execute("select v from settings where k='open_limit'").fetchone()
+        try:
+            limit = int((r0['v'] if r0 else '') or 3)
+        except Exception:
+            limit = 3
+        limit = max(1, min(limit, 99))
+        row = c.execute('select n from lesson_opens where user=? and lesson=?', (u['id'], lid)).fetchone()
+        used = int(row['n'] if row else 0)
+        if used >= limit:
+            return {'ok': False, 'used': used, 'limit': limit}
+        ts = int(time.time())
+        if row:
+            c.execute('update lesson_opens set n=n+1, last_at=? where user=? and lesson=?', (ts, u['id'], lid))
+        else:
+            c.execute('insert into lesson_opens(user,lesson,n,last_at) values(?,?,1,?)', (u['id'], lid, ts))
+        return {'ok': True, 'used': used + 1, 'limit': limit}
 
     if path == 'getpdf' and not staff:
         row = c.execute('select pdfs.path,pdfs.size from pdfs where lesson=?', (num('lesson'),)).fetchone()
@@ -1304,6 +1333,22 @@ def api(c, path, d, u, ip=''):
 
     if path == 'numbers':
         c.execute("insert or replace into settings values('numbers',?)", (s('numbers')[:200],))
+        return {}
+
+    if path == 'lesson_hide':
+        lid = num('lesson')
+        c.execute('update lessons set hidden=? where id=?', (1 if s('hidden') in ('1', 'true') else 0, lid))
+        audit(c, u, 'lesson.hide', lid, s('hidden'))
+        return {}
+
+    if path == 'reopen_lesson':
+        c.execute('delete from lesson_opens where user=? and lesson=?', (num('user'), num('lesson')))
+        audit(c, u, 'lesson.reopen', '%s/%s' % (s('user'), s('lesson')))
+        return {}
+
+    if path == 'open_limit':
+        c.execute("insert or replace into settings values('open_limit',?)", (str(max(1, min(int(s('open_limit') or 3), 99))),))
+        audit(c, u, 'settings.open_limit', s('open_limit'))
         return {}
 
     if path == 'pay_methods':

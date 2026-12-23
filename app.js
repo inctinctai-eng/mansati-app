@@ -94,7 +94,7 @@ function render() {
   if (H.role === "student") return paint(studentView(hash));
   return paint(adminView(hash));
 }
-function paint(html) { $("#app").innerHTML = html; window.scrollTo(0, 0); if (document.getElementById("resultsBox")) loadResults(); if (document.getElementById("mistakesBox")) loadMistakes(); if (document.getElementById("chatBox")) loadChat(); if (document.getElementById("itemBox")) loadItem(); }
+function paint(html) { $("#app").innerHTML = html; window.scrollTo(0, 0); const ob = document.getElementById("openBox"); if (ob) openLesson(Number(ob.dataset.lesson)); if (document.getElementById("resultsBox")) loadResults(); if (document.getElementById("mistakesBox")) loadMistakes(); if (document.getElementById("chatBox")) loadChat(); if (document.getElementById("itemBox")) loadItem(); }
 function chatBubble(m, me) {
   const mine = (me === "student" ? m.role === "student" : m.role === "teacher");
   const who = m.role === "teacher" ? "المدرس" : "الطالب";
@@ -462,6 +462,7 @@ function studentView(hash) {
       : `<div class="item"><span class="grow">واجب الحصة</span><button class="btn btn-outline btn-sm" onclick="doHomework(${l.id})">حل الواجب</button></div>`) : "";
     return studentShell(`<div class="col">
       <div class="row between wrap"><h1>${esc(l.title)}</h1><a class="btn btn-outline btn-sm" href="#/lessons">→ رجوع</a></div>
+      <div id="openBox" data-lesson="${l.id}"></div>
       ${itemsFor(l.id).length ? `<div class="card col" style="gap:8px"><h3>محتوى المحاضرة</h3>
         <div class="col" style="gap:6px">${itemsFor(l.id).map((it, i) => `<a class="item" href="#/item/${it.id}" style="text-decoration:none;color:inherit">
           <span class="badge">${i + 1}</span><span class="grow"><strong>${esc(it.title)}</strong><div class="muted small">${esc(ITEM_LABEL[it.kind] || "")}${it.minutes ? " • " + it.minutes + " دقيقة" : ""}</div></span>
@@ -597,6 +598,7 @@ function studentView(hash) {
       : `<div class="item"><span class="grow">واجب الحصة</span><button class="btn btn-outline btn-sm" onclick="doHomework(${l.id})">حل الواجب</button></div>`) : "";
     return studentShell(`<div class="col">
       <div class="row between wrap"><h1>${esc(l.title)}</h1><a class="btn btn-outline btn-sm" href="#/lessons">→ رجوع</a></div>
+      <div id="openBox" data-lesson="${l.id}"></div>
       ${itemsFor(l.id).length ? `<div class="card col" style="gap:8px"><h3>محتوى المحاضرة</h3>
         <div class="col" style="gap:6px">${itemsFor(l.id).map((it, i) => `<a class="item" href="#/item/${it.id}" style="text-decoration:none;color:inherit">
           <span class="badge">${i + 1}</span><span class="grow"><strong>${esc(it.title)}</strong><div class="muted small">${esc(ITEM_LABEL[it.kind] || "")}${it.minutes ? " • " + it.minutes + " دقيقة" : ""}</div></span>
@@ -707,10 +709,24 @@ function studentsTab() {
         <button class="btn btn-outline btn-sm" onclick="setPass(${s.id})">باسورد جديد</button>
         <button class="btn btn-outline btn-sm" onclick="setDiscount(${s.id})">خصم${(H.discounts || {})[s.id] ? " (" + H.discounts[s.id] + "%)" : ""}</button>
         <button class="btn btn-outline btn-sm" onclick="grantItem(${s.id})">منح وصول</button>
+        <button class="btn btn-outline btn-sm" onclick="reopenLesson(${s.id})">فتح حصة مقفولة</button>
         ${(s.stuck || []).map((x) => `<button class="btn btn-outline btn-sm" onclick="reopen(${s.id},${x.id})">فتح ${esc(x.title)}</button>`).join("")}
       </div></td></tr>`).join("") || '<tr><td colspan="5" class="center muted">لا يوجد طلاب</td></tr>'}
   </tbody></table></div>`;
 }
+window.hideLesson = async (lesson, hidden) => {
+  try { await call("lesson_hide", { lesson, hidden }); toast(hidden ? "الحصة اتخفت من الطلبة" : "الحصة ظهرت للطلبة"); await reload(); }
+  catch (e) { toast(e.message); }
+};
+window.reopenLesson = async (id) => {
+  const items = H.items || [];
+  if (!items.length) return toast("مفيش حصص");
+  const pick = prompt("اكتب رقم الحصة اللي عايز تفتحها للطالب:\n" + items.map((x, i) => `${i + 1}) ${x.t}`).join("\n"));
+  if (pick === null) return;
+  const it = items[Number(pick) - 1];
+  if (!it) return toast("اختيار غير صحيح");
+  try { await call("reopen_lesson", { user: id, lesson: it.v }); toast("الحصة اتفتحت للطالب تاني"); await reload(); } catch (e) { toast(e.message); }
+};
 window.setDiscount = async (id) => {
   const v = prompt("نسبة الخصم للطالب (0 إلى 90)");
   if (v === null) return;
@@ -822,6 +838,7 @@ function contentTab() {
         <td><div class="row" style="gap:6px;flex-wrap:wrap">
           <button class="btn btn-outline btn-sm" onclick="editCourse(${c.id})">تعديل</button>
           ${c.legacy_lesson ? `<button class="btn btn-outline btn-sm" onclick="editExam(${c.legacy_lesson})">امتحان</button>` : ""}
+          ${c.legacy_lesson ? `<button class="btn btn-outline btn-sm" onclick="hideLesson(${c.legacy_lesson}, ${c.hidden ? 0 : 1})">${c.hidden ? "إظهار" : "إخفاء"}</button>` : ""}
           ${c.legacy_lesson ? `<button class="btn btn-danger btn-sm" onclick="delLesson(${c.legacy_lesson})">حذف</button>` : ""}
         </div></td></tr>`).join("") || '<tr><td colspan="8" class="center muted">مفيش كورسات لسه</td></tr>'}
     </tbody></table></div>
@@ -1037,6 +1054,11 @@ function settingsTab() {
       </div>
       <button class="btn btn-primary" onclick="saveSettings()">حفظ بيانات المنصة</button>
       <div id="stmsg"></div></div>
+    <div class="card col"><h3>حد فتح الحصة</h3>
+      <p class="muted small">الطالب يقدر يفتح الحصة كام مرة. لما الحد يخلص، تفتحهاله من تاب الطلاب بزر «فتح حصة مقفولة».</p>
+      <label class="field"><span>عدد مرات الفتح</span><input class="input mono" id="s_openlimit" inputmode="numeric" value="${esc(S2.open_limit || "3")}"></label>
+      <button class="btn btn-primary" onclick="saveOpenLimit()">حفظ الحد</button>
+      <div id="olmsg"></div></div>
     <div class="card col"><h3>طرق الدفع</h3>
       <p class="muted small">كل سطر طريقة: الاسم اللي يظهر للطالب | القيمة اللي بتتسجل في الطلب. زوّد أو اشيل براحتك — أول طريقة هي الافتراضية.</p>
       <textarea class="input" id="s_paym" rows="4">${esc(S2.pay_methods || "")}</textarea>
@@ -1093,6 +1115,10 @@ window.saveSettings = async () => {
                  vf_cash: $("#st_vf").value, instapay: $("#st_ip").value };
   try { await call("settings", body); toast("تم حفظ بيانات المنصة"); await reload(); }
   catch (e) { $("#stmsg").innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+};
+window.saveOpenLimit = async () => {
+  try { await call("open_limit", { open_limit: $("#s_openlimit").value }); toast("تم حفظ الحد"); await reload(); }
+  catch (e) { $("#olmsg").innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
 };
 window.savePayMethods = async () => {
   try { await call("pay_methods", { pay_methods: $("#s_paym").value }); toast("تم حفظ طرق الدفع"); await reload(); }
@@ -1208,6 +1234,15 @@ window.sendChat = async () => {
 window.approve = async (id, btn) => { try { await call("approve", { id }); btn.outerHTML = '<span class="badge ok">اتنفذ</span>'; } catch (e) { toast(e.message); } };
 window.redeem = async () => { try { await call("redeem", { code: $("#codeVal").value }); toast("تم التفعيل"); await reload(); } catch (e) { toast(e.message); } };
 window.orderBooklet = async (id) => { const a = prompt("العنوان بالتفصيل"); if (!a) return; try { await call("buy", { booklet: id, address: a }); toast("تم الطلب"); await reload(); } catch (e) { toast(e.message); } };
+window.openLesson = async (lesson) => {
+  const box = document.getElementById("openBox"); if (!box) return;
+  try {
+    const r = await call("open_lesson", { lesson });
+    if (r.ok) { box.innerHTML = `<div class="muted small">فتحت الحصة ${r.used} من ${r.limit} مرات</div>`; return; }
+    box.innerHTML = `<div class="err">فتحت الحصة ${r.limit} مرات وخلص حدّك. كلّم المدرس يفتحهالك تاني.</div>`;
+    const pl = document.querySelector(".player"); if (pl) pl.innerHTML = '<div class="empty">الحصة مقفولة لحد ما المدرس يفتحهالك تاني</div>';
+  } catch (e) { box.innerHTML = ""; }
+};
 window.getPdf = async (lesson) => { try { const r = await call("getpdf", { lesson }); const a = document.createElement("a"); a.href = r.data; a.download = "lesson.pdf"; a.click(); } catch (e) { toast(e.message); } };
 window.takeExam = async (lesson) => {
   const l = (H.lessons || []).find((x) => x.id === lesson); if (!l || !l.exam) return;

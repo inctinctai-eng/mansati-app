@@ -239,3 +239,18 @@ html.dark[data-accent="purple"] .why-card .why-num{background:linear-gradient(13
 html.dark[data-accent="purple"] .btn-primary{background:#C4B5FD;color:#1a0014}
 html.dark[data-accent="purple"] .ph-avatar{background:#2a0b2e;color:#F5D0FE;border:1px solid #6b21a8}
 html.dark[data-accent="purple"] .card,html.dark[data-accent="purple"] .top{background:#0d0d0d}
+
+/* ===== كروت بلمسة لونية زي كروت الرئيسية (كل الصفحات) ===== */
+.card, .stat, .table-wrap, aside.sidebar, .item {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--teal) 6%, var(--surface)), var(--surface));
+  border-color: color-mix(in srgb, var(--teal) 20%, var(--outline));
+}
+.card.flat { background: linear-gradient(180deg, color-mix(in srgb, var(--teal) 4%, var(--surface)), var(--surface)); }
+html.dark .card, html.dark .stat, html.dark .table-wrap, html.dark aside.sidebar, html.dark .item {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--teal) 10%, #0d0d0d), #0d0d0d);
+  border-color: color-mix(in srgb, var(--teal) 24%, #2b2b2b);
+}
+html.dark .card.flat { background: linear-gradient(180deg, color-mix(in srgb, var(--teal) 7%, #0d0d0d), #0d0d0d); }
+aside.sidebar a.active { background: color-mix(in srgb, var(--teal) 14%, var(--surface)); }
+th { background: color-mix(in srgb, var(--teal) 7%, var(--surface-2)); }
+html.dark th { background: color-mix(in srgb, var(--teal) 12%, #141414); }
