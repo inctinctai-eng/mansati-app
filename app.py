@@ -236,7 +236,7 @@ PERM_ACTIONS = {
     'answer_question': 'content', 'delete_question': 'content',
     'pay_methods': 'content',
     'lesson_hide': 'content', 'reopen_lesson': 'students',
-    'ai_status': 'content', 'ai_budget': 'content',
+    'ai_status': 'content', 'ai_budget': 'content', 'ai_plan': 'content',
 }
 TEACHER_ONLY = {'apikey', 'chat', 'approve'}
 # أعمال الأدمن بس: شكل المنصة ونصوصها وأرقام الدفع والحسابات
@@ -1448,13 +1448,26 @@ def _setting(c, k, dflt=''):
     return (r['v'] if r and r['v'] is not None else dflt)
 
 
+# باقات مبدئية للتوكن — الأدمن يغيّرها أو يكتب رقمه بنفسه (custom)
+AI_PLANS = {'free': 100000, 'pro': 1000000}
+
+
 def ai_status(c, role):
     used = int(_setting(c, 'ai_tokens_' + role, '0') or 0)
-    budget = int(_setting(c, 'ai_budget_' + role, '200000') or 200000)
+    plan = (_setting(c, 'ai_plan_' + role, 'free') or 'free').strip()
+    if plan in AI_PLANS:
+        budget = AI_PLANS[plan]
+    else:
+        plan = 'custom'
+        try:
+            budget = int(_setting(c, 'ai_budget_' + role, '200000') or 200000)
+        except Exception:
+            budget = 200000
     budget = max(budget, 1000)
     pct = min(100, round(used * 100 / budget))
     return {'role': role, 'has_key': bool(_setting(c, 'apikey_' + role, '')),
-            'used': used, 'budget': budget, 'pct': pct, 'warn': pct >= 80}
+            'used': used, 'budget': budget, 'pct': pct, 'warn': pct >= 80,
+            'plan': plan, 'plans': AI_PLANS}
 
 
 def staff_extra(c, path, d, u, ip):
@@ -1472,7 +1485,17 @@ def staff_extra(c, path, d, u, ip):
     if path == 'ai_budget':
         need(re.fullmatch(r'\d{3,9}', s('budget')), 'قيمة غير صحيحة')
         c.execute("insert or replace into settings values(?,?)", ('ai_budget_' + u['role'], s('budget')))
+        c.execute("insert or replace into settings values(?,?)", ('ai_plan_' + u['role'], 'custom'))
         audit(c, u, 'ai.budget.set', u['role'], detail=s('budget'), ip=ip)
+        return ai_status(c, u['role'])
+    if path == 'ai_plan':
+        plan = s('plan')
+        need(plan in AI_PLANS or plan == 'custom', 'باقة غير معروفة')
+        c.execute("insert or replace into settings values(?,?)", ('ai_plan_' + u['role'], plan))
+        if plan == 'custom':
+            need(re.fullmatch(r'\d{3,9}', s('budget')), 'اكتب عدد التوكن')
+            c.execute("insert or replace into settings values(?,?)", ('ai_budget_' + u['role'], s('budget')))
+        audit(c, u, 'ai.plan.set', u['role'], detail=plan, ip=ip)
         return ai_status(c, u['role'])
     if path == 'chat':
         key = _setting(c, 'apikey_' + u['role'], '')
@@ -1634,7 +1657,7 @@ class H(BaseHTTPRequestHandler):
             ip = (self.headers.get('X-Forwarded-For', '').split(',')[0].strip() or self.client_address[0])[:45]
             u = self.current_user(c)
             path = urlparse(self.path).path.removeprefix('/api/')
-            if path in ('apikey', 'chat', 'approve', 'stats', 'ai_status', 'ai_budget'):
+            if path in ('apikey', 'chat', 'approve', 'stats', 'ai_status', 'ai_budget', 'ai_plan'):
                 need(u, 'سجّل الدخول', 401)
                 need(u['role'] in ('admin', 'teacher') or (path == 'stats' and 'students' in perms_of(c, u)), 'غير مسموح', 403)
                 out = staff_extra(c, path, d, u, ip)

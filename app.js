@@ -1027,12 +1027,16 @@ function aiTab() {
       <div class="row" style="gap:8px"><input class="input mono" id="ai_key" type="password" placeholder="sk-ant-..."><button class="btn btn-primary" onclick="saveKey()">حفظ</button></div>
       <p class="muted small">كل واجهة ليها مفتاحها لوحدها، والمفتاح بيتخزن على السيرفر بس ومش بيرجع للمتصفح.</p>
       <div class="row between"><span class="muted small">حالة المفتاح</span><span class="badge ${ai.has_key ? "ok" : "warn"}">${ai.has_key ? "متظبط" : "مش متظبط"}</span></div></div>
-    <div class="card col"><h3>استهلاك التوكن</h3>
+    <div class="card col"><h3>باقة المفتاح والاستهلاك</h3>
+      <p class="muted small">اختار باقة المفتاح، والحد بيتحدد على أساسها. لو باقتك مش موجودة اختار «مخصص» واكتب عدد التوكن.</p>
+      <div class="row wrap" style="gap:8px">
+        ${[["free", "مجانية"], ["pro", "Pro"], ["custom", "مخصص"]].map(([k, l]) => `<button class="btn ${((ai.plan || "free") === k) ? "btn-primary" : "btn-outline"} btn-sm" onclick="setPlan('${k}')">${l}</button>`).join("")}
+      </div>
+      <div class="row" style="gap:8px"><input class="input mono" id="ai_budget" inputmode="numeric" value="${Number(ai.budget)}"><button class="btn btn-outline btn-sm" onclick="saveBudget()">حفظ الحد</button></div>
       <div class="muted small">مستخدم ${Number(ai.used).toLocaleString("en-US")} من ${Number(ai.budget).toLocaleString("en-US")} توكن (${ai.pct}%).</div>
       <div class="progress"><span style="width:${Math.min(100, ai.pct)}%;background:${ai.warn ? "#DC2626" : "var(--teal)"};display:block;height:100%"></span></div>
       ${ai.warn ? '<div class="err">المفتاح قرّب يخلص — اشحن الرصيد أو زوّد الحد.</div>' : ""}
-      <div class="row" style="gap:8px"><input class="input mono" id="ai_budget" inputmode="numeric" value="${Number(ai.budget)}"><button class="btn btn-outline btn-sm" onclick="saveBudget()">حفظ الحد</button></div>
-      <p class="muted small">التنبيه بيظهر هنا وفي لوحة الأدمن كمان لما الاستهلاك يوصل ٨٠٪.</p></div>
+      <p class="muted small">التنبيه بيظهر هنا وفي لوحة الأدمن كمان لما الاستهلاك يوصل ٨٠٪ من حد الباقة.</p></div>
     <div class="card col"><h3>المحادثة</h3>
       <div id="chatLog" class="col" style="gap:8px"></div>
       <textarea id="chatText" rows="3" placeholder="مثال: ضيف حصة للصف الثالث بعنوان كذا، أو اقبل الدفع لرقم 01012345678"></textarea>
@@ -1224,6 +1228,13 @@ window.genCodes = async () => {
   catch (e) { toast(e.message); }
 };
 window.delLesson = async (id) => { if (!confirm("حذف الحصة؟")) return; try { await call("delete_lesson", { lesson: id }); toast("تم الحذف"); await reload(); } catch (e) { toast(e.message); } };
+window.setPlan = async (plan) => {
+  try {
+    const body = { plan };
+    if (plan === "custom") { const v = prompt("عدد التوكن للباقة المخصصة", String((H.ai && H.ai.budget) || 200000)); if (v === null) return; body.budget = String(v).trim(); }
+    await call("ai_plan", body); toast("تم تحديث الباقة"); await reload();
+  } catch (e) { toast(e.message); }
+};
 window.saveBudget = async () => {
   try { await call("ai_budget", { budget: $("#ai_budget").value }); toast("تم حفظ الحد"); await reload(); }
   catch (e) { toast(e.message); }
