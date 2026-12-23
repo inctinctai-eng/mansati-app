@@ -425,10 +425,16 @@ function notesTab() {
     </tbody></table></div>`;
 }
 function boardTab() {
-  return `<h1>لوحة الشرف</h1><div class="card col"><p class="muted small">الترتيب بيتحسب من مجموع أفضل درجة لكل حصة.</p>
-    <div class="table-wrap"><table><thead><tr><th>#</th><th>الطالب</th><th>الصف</th><th>النقاط</th></tr></thead><tbody>
-      ${(H.students || []).slice().sort((a, b) => 0).map((s, i) => `<tr><td class="mono">${i + 1}</td><td>${esc(s.name)}</td><td>${s.grade}</td><td class="mono">—</td></tr>`).join("")}
-    </tbody></table></div></div>`;
+  const B = H.board || {};
+  const grades = [["3", "الصف الثالث"], ["2", "الصف الثاني"], ["1", "الصف الأول"]];
+  return `<h1>لوحة الشرف</h1><div class="card col"><p class="muted small">الترتيب بيتحسب من مجموع أفضل درجة لكل حصة، لكل صف لوحده.</p></div>
+  <div class="grid g3" style="margin-top:16px">${grades.map(([g, label]) => {
+    const rows = B[g] || [];
+    return `<div class="card col"><h3>${label}</h3>
+      ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>#</th><th>الطالب</th><th>النقاط</th></tr></thead><tbody>
+        ${rows.map((r, i) => `<tr><td class="mono">${i + 1}</td><td>${esc(r.name)}</td><td class="mono">${r.points}</td></tr>`).join("")}
+      </tbody></table></div>` : `<p class="muted small">لا توجد نتائج في الصف ده لسه.</p>`}</div>`;
+  }).join("")}</div>`;
 }
 function assistantsTab() {
   return `<h1>المساعدين والصلاحيات</h1>

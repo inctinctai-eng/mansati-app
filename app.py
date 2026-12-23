@@ -318,6 +318,7 @@ def api(c, path, d, u, ip=''):
                 lines += ['واجب %s: %s' % (x['title'], 'مستني التصحيح' if x['mark'] is None else '%s من 100' % x['mark']) for x in marks.get(st['id'], [])]
                 st['report'] = '\n'.join(lines if len(lines) > 1 else lines + ['لسه ماحلش أي امتحان أو واجب'])
                 st['stuck'] = [{'id': x['lesson'], 'title': x['title']} for x in sc if x['pass'] and x['tries'] >= 3 and (x['best'] or 0) < x['pass']]
+            out['board'] = {g: [{'name': r['name'], 'points': r['points']} for r in board(c, g)[:10]] for g in (1, 2, 3)}
             if u['role'] == 'assistant':
                 mine = perms_of(c, u)
                 if 'payments' not in mine: out['pays'] = []
