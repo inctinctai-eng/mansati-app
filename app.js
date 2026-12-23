@@ -85,7 +85,7 @@ function publicView() {
   const mark = P.logo ? `<img class="logo-img" src="${esc(P.logo)}" alt="">` : `<span class="logo">م</span>`;
   return `<header class="top"><div class="container"><a class="brand" href="#/">${mark}<span>${esc(name)}</span></a><div class="spacer"></div><button class="btn btn-ghost btn-sm" onclick="theme()">☾</button></div></header>
   <main><div class="container col" style="max-width:980px;gap:18px">
-    <section class="hero-land">
+    <section class="hero-land${P.photo ? "" : " no-photo"}">
       <div class="hero-copy">
         <div class="muted small">${esc(P.subject || "الفيزياء")} — الثانوية العامة</div>
         <h1>${esc(teacher)}</h1>
@@ -93,7 +93,9 @@ function publicView() {
         <p class="muted">${esc(P.sub || "")}</p>
         <a class="btn btn-primary btn-block" href="#signup" onclick="document.getElementById('signup').scrollIntoView({behavior:'smooth'});return false;">سجل وخد أول خطوة</a>
       </div>
-      ${P.photo ? `<div class="hero-photo"><img src="${esc(P.photo)}" alt="${esc(teacher)}"></div>` : ""}
+      ${P.photo
+        ? `<div class="hero-photo"><img src="${esc(P.photo)}" alt="${esc(teacher)}"></div>`
+        : `<div class="hero-photo ph"><div class="ph-avatar">${esc((String(teacher).replace(/^[^\s]+\s/, "") || "م")[0] || "م")}</div><div class="ph-name">${esc(teacher)}</div></div>`}
     </section>
     ${P.about ? `<section class="card col"><h2>عن ${esc(name)}</h2><p class="muted" style="white-space:pre-wrap;line-height:1.9">${esc(P.about)}</p></section>` : ""}
     ${why.length ? `<section class="card col"><h2>ليه منصتنا؟</h2><div class="why-grid">${why.map((c, i) => `<div class="why-card"><div class="why-num">${i + 1}</div><div><strong>${esc(c.t || "")}</strong><p class="muted small">${esc(c.x || "")}</p></div></div>`).join("")}</div></section>` : ""}
@@ -101,6 +103,9 @@ function publicView() {
       <div class="row between"><h3>فيديو تعريفي</h3><button class="btn btn-ghost btn-sm" onclick="closeIntro()">✕</button></div>
       ${videoEmbed(P.video)}
     </div></div>` : ""}
+    ${(P.video && P.video_on)
+      ? `<section class="card col"><h2>فيديو تعريفي</h2>${videoEmbed(P.video)}</section>`
+      : `<section class="card col"><h2>فيديو تعريفي</h2><div class="video-ph"><span class="play-ico">▶</span><span class="muted small">الفيديو التعريفي</span></div></section>`}
     <div class="card col" id="login">
       <h2>تسجيل الدخول</h2>
       <div id="msg"></div>
