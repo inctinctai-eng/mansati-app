@@ -1453,21 +1453,50 @@ AI_PLANS = {'free': 100000, 'pro': 1000000}
 
 
 def ai_status(c, role):
-    used = int(_setting(c, 'ai_tokens_' + role, '0') or 0)
-    plan = (_setting(c, 'ai_plan_' + role, 'free') or 'free').strip()
-    if plan in AI_PLANS:
-        budget = AI_PLANS[plan]
-    else:
-        plan = 'custom'
+    # أولوية الأرقام: اللي Claude نفسه بيرجّعه مع كل استدعاء (rate-limit headers)
+    rl = {}
+    raw = _setting(c, 'ai_rl_' + role, '')
+    if raw:
         try:
-            budget = int(_setting(c, 'ai_budget_' + role, '200000') or 200000)
+            rl = json.loads(raw) or {}
         except Exception:
-            budget = 200000
+            rl = {}
+    try:
+        rl_at = int(_setting(c, 'ai_rl_at_' + role, '0') or 0)
+    except Exception:
+        rl_at = 0
+
+    def rlnum(k):
+        v = rl.get(k)
+        try:
+            return int(float(v))
+        except Exception:
+            return None
+
+    limit = rlnum('anthropic-ratelimit-tokens-limit')
+    remaining = rlnum('anthropic-ratelimit-tokens-remaining')
+    reset = rl.get('anthropic-ratelimit-tokens-reset') or ''
+    if limit and remaining is not None:
+        budget, used, source = limit, max(0, limit - remaining), 'api'
+    else:
+        used = int(_setting(c, 'ai_tokens_' + role, '0') or 0)
+        plan = (_setting(c, 'ai_plan_' + role, 'free') or 'free').strip()
+        if plan in AI_PLANS:
+            budget = AI_PLANS[plan]
+        else:
+            plan = 'custom'
+            try:
+                budget = int(_setting(c, 'ai_budget_' + role, '200000') or 200000)
+            except Exception:
+                budget = 200000
+        source = 'manual'
     budget = max(budget, 1000)
     pct = min(100, round(used * 100 / budget))
     return {'role': role, 'has_key': bool(_setting(c, 'apikey_' + role, '')),
             'used': used, 'budget': budget, 'pct': pct, 'warn': pct >= 80,
-            'plan': plan, 'plans': AI_PLANS}
+            'plan': (_setting(c, 'ai_plan_' + role, 'free') or 'free'), 'plans': AI_PLANS,
+            'source': source, 'rl_at': rl_at, 'rl_reset': reset,
+            'no_remaining': bool(rl) and remaining is None}
 
 
 def staff_extra(c, path, d, u, ip):
@@ -1508,6 +1537,10 @@ def staff_extra(c, path, d, u, ip):
             raise Err('Claude API رفض الطلب: %s' % e)
         except OSError:
             raise Err('مش قادر أوصل لـ Claude API')
+        rl = out.pop('rl', {}) or {}
+        if rl:
+            c.execute("insert or replace into settings values(?,?)", ('ai_rl_' + u['role'], json.dumps(rl)))
+            c.execute("insert or replace into settings values(?,?)", ('ai_rl_at_' + u['role'], str(int(time.time()))))
         tok = int(out.pop('tokens', 0) or 0)
         if tok:
             tot = int(_setting(c, 'ai_tokens_' + u['role'], '0') or 0) + tok

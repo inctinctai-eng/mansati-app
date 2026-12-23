@@ -49,7 +49,16 @@ def ask(key, messages):
     req = urllib.request.Request(API, body, {'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json'})
     try:
         with urllib.request.urlopen(req, timeout=90) as r:
-            return json.load(r)
+            data = json.load(r)
+            rl = {}
+            try:
+                for k, v in r.headers.items():
+                    lk = str(k).lower()
+                    if lk.startswith('anthropic-ratelimit-'):
+                        rl[lk] = str(v)
+            except Exception:
+                rl = {}
+            return data, rl
     except urllib.error.HTTPError as e:
         raise ProviderError(e.code, e.read().decode('utf-8', 'ignore'))
 
@@ -80,8 +89,11 @@ def run(c, key, text, execute, auto, uid):
     msgs = st['chat'][-10:] + [{'role': 'user', 'content': ('\n'.join(st['notes']) + '\n' if st['notes'] else '') + text}]
     links, new, done, reply = [], [], [], ''
     tokens = 0
+    last_rl = {}
     for _ in range(6):
-        res = ask(key, msgs)
+        res, rl = ask(key, msgs)
+        if rl:
+            last_rl = rl
         u0 = res.get('usage') or {}
         tokens += int(u0.get('input_tokens') or 0) + int(u0.get('output_tokens') or 0)
         msgs.append({'role': 'assistant', 'content': res['content']})
@@ -127,4 +139,4 @@ def run(c, key, text, execute, auto, uid):
         st['chat'].extend([{'role': 'user', 'content': text}, {'role': 'assistant', 'content': reply or 'تم'}])
         st['chat'] = st['chat'][-20:]
         st['notes'].clear()
-    return {'done': done, 'reply': reply, 'actions': new, 'links': links, 'tokens': tokens}
+    return {'done': done, 'reply': reply, 'actions': new, 'links': links, 'tokens': tokens, 'rl': last_rl}

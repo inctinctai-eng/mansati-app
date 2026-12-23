@@ -1027,16 +1027,24 @@ function aiTab() {
       <div class="row" style="gap:8px"><input class="input mono" id="ai_key" type="password" placeholder="sk-ant-..."><button class="btn btn-primary" onclick="saveKey()">حفظ</button></div>
       <p class="muted small">كل واجهة ليها مفتاحها لوحدها، والمفتاح بيتخزن على السيرفر بس ومش بيرجع للمتصفح.</p>
       <div class="row between"><span class="muted small">حالة المفتاح</span><span class="badge ${ai.has_key ? "ok" : "warn"}">${ai.has_key ? "متظبط" : "مش متظبط"}</span></div></div>
-    <div class="card col"><h3>باقة المفتاح والاستهلاك</h3>
-      <p class="muted small">اختار باقة المفتاح، والحد بيتحدد على أساسها. لو باقتك مش موجودة اختار «مخصص» واكتب عدد التوكن.</p>
-      <div class="row wrap" style="gap:8px">
-        ${[["free", "مجانية"], ["pro", "Pro"], ["custom", "مخصص"]].map(([k, l]) => `<button class="btn ${((ai.plan || "free") === k) ? "btn-primary" : "btn-outline"} btn-sm" onclick="setPlan('${k}')">${l}</button>`).join("")}
-      </div>
-      <div class="row" style="gap:8px"><input class="input mono" id="ai_budget" inputmode="numeric" value="${Number(ai.budget)}"><button class="btn btn-outline btn-sm" onclick="saveBudget()">حفظ الحد</button></div>
-      <div class="muted small">مستخدم ${Number(ai.used).toLocaleString("en-US")} من ${Number(ai.budget).toLocaleString("en-US")} توكن (${ai.pct}%).</div>
-      <div class="progress"><span style="width:${Math.min(100, ai.pct)}%;background:${ai.warn ? "#DC2626" : "var(--teal)"};display:block;height:100%"></span></div>
-      ${ai.warn ? '<div class="err">المفتاح قرّب يخلص — اشحن الرصيد أو زوّد الحد.</div>' : ""}
-      <p class="muted small">التنبيه بيظهر هنا وفي لوحة الأدمن كمان لما الاستهلاك يوصل ٨٠٪ من حد الباقة.</p></div>
+    <div class="card col"><h3>استهلاك التوكن — من Claude نفسه</h3>
+      ${ai.source === "api"
+        ? `<div class="muted small">متبقي <strong>${Number(ai.budget - ai.used).toLocaleString("en-US")}</strong> توكن من ${Number(ai.budget).toLocaleString("en-US")} (مستخدم ${ai.pct}%).</div>
+           <div class="progress"><span style="width:${Math.min(100, ai.pct)}%;background:${ai.warn ? "#DC2626" : "var(--teal)"};display:block;height:100%"></span></div>
+           ${ai.warn ? '<div class="err">التوكن قرّب يخلص — اشحن الرصيد.</div>' : ""}
+           <div class="muted small">آخر تحديث من رد Claude: ${ai.rl_at ? new Date(ai.rl_at * 1000).toLocaleString("ar-EG") : "—"}${ai.rl_reset ? " • التجديد: " + esc(ai.rl_reset) : ""}</div>`
+        : ai.no_remaining
+          ? `<div class="err">Claude مش بيرجّع قيمة «المتبقي» للمفتاح ده، فمش هعرض رقم من عندي. اللي بيتسجل هو عدد التوكن المستخدم فعلًا في كل استدعاء.</div>
+             <div class="muted small">مستخدم لحد دلوقتي: ${Number(ai.used).toLocaleString("en-US")} توكن.</div>`
+          : `<div class="muted small">لسه مفيش أي استدعاء للـAPI بالمفتاح ده، فالأرقام اللي تحت تقديرية (باقة مختارة يدويًا) ومش قراءة حقيقية من Claude.</div>
+             <div class="muted small">مستخدم ${Number(ai.used).toLocaleString("en-US")} من ${Number(ai.budget).toLocaleString("en-US")} توكن (${ai.pct}%).</div>
+             <div class="progress"><span style="width:${Math.min(100, ai.pct)}%;background:${ai.warn ? "#DC2626" : "var(--teal)"}"></span></div>`}
+      <details style="margin-top:8px"><summary class="muted small">إعداد احتياطي (لو مفيش قراءة من Claude)</summary>
+        <div class="row wrap" style="gap:8px;margin-top:8px">
+          ${[["free", "مجانية"], ["pro", "Pro"], ["custom", "مخصص"]].map(([k, l]) => `<button class="btn ${((ai.plan || "free") === k) ? "btn-primary" : "btn-outline"} btn-sm" onclick="setPlan('${k}')">${l}</button>`).join("")}
+        </div>
+        <div class="row" style="gap:8px;margin-top:8px"><input class="input mono" id="ai_budget" inputmode="numeric" value="${Number(ai.budget)}"><button class="btn btn-outline btn-sm" onclick="saveBudget()">حفظ الحد</button></div>
+      </details></div>
     <div class="card col"><h3>المحادثة</h3>
       <div id="chatLog" class="col" style="gap:8px"></div>
       <textarea id="chatText" rows="3" placeholder="مثال: ضيف حصة للصف الثالث بعنوان كذا، أو اقبل الدفع لرقم 01012345678"></textarea>
