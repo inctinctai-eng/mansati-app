@@ -484,7 +484,7 @@ function contentTab() {
       ${list.map((c) => `<tr><td>${esc(c.title)}</td><td class="mono">${c.grade}</td>
         <td>${KIND_LABEL[c.kind] || "كورس"}</td>
         <td>${c.free ? '<span class="badge ok">مجاني</span>' : '<span class="badge">مدفوع</span>'}</td>
-        <td class="mono">${c.free ? "مجاني" : (Number(c.price) > 0 ? money(c.price) : '<span class="muted">غير محدد</span>')}</td>
+        <td class="mono">${c.free ? "—" : (Number(c.price) > 0 ? money(c.price) : '<span class="muted">غير محدد</span>')}</td>
         <td class="small">${c.kind === "lesson" && c.free ? "مفتوح طوال العام" : (c.days || 30) + " يوماً من التفعيل"}</td>
         <td class="mono">${c.count || 0}</td>
         <td><div class="row" style="gap:6px;flex-wrap:wrap">
