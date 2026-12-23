@@ -177,6 +177,11 @@ def parse_exam(text):
 def total_marks(qs):
     return sum(int(q.get('p', 1)) for q in qs)
 
+GOVS = ('القاهرة', 'الجيزة', 'الإسكندرية', 'الدقهلية', 'الشرقية', 'المنوفية', 'القليوبية', 'البحيرة',
+        'الغربية', 'كفر الشيخ', 'دمياط', 'بورسعيد', 'الإسماعيلية', 'السويس', 'شمال سيناء', 'جنوب سيناء',
+        'البحر الأحمر', 'الفيوم', 'بني سويف', 'المنيا', 'أسيوط', 'سوهاج', 'قنا', 'الأقصر', 'أسوان',
+        'الوادي الجديد', 'مطروح')
+
 DEMO_NUMBERS = ('01012345678', 'instapay@01012345678')
 NUM_JUNK = re.compile(r'فودافون|فودا|فون|كاش|إنستاباي|انستاباي|انستا|نسخ|باي|فوري|رقم|حساب|instapay', re.I)
 NUM_TOKEN = re.compile(r'[A-Za-z0-9][A-Za-z0-9@._-]{3,}')
@@ -317,6 +322,13 @@ def api(c, path, d, u, ip=''):
         return {'_token': ''}
 
     staff = u['role'] != 'student'
+
+    if path == 'setgov' and not staff:
+        g = s('gov').strip()
+        need(g in GOVS, 'اختار المحافظة من القايمة')
+        c.execute("update users set gov=? where id=? and role='student'", (g, u['id']))
+        audit(c, u, 'student.setgov', detail=g)
+        return {'gov': g}
 
     if path == 'passwd':
         old_pw = s('old_password')

@@ -4,6 +4,7 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const money = (n) => `${Number(n || 0).toLocaleString("ar-EG")} ج.م`;
 const DEMO_NUMS = ["01012345678", "instapay@01012345678"];
+const GOVS = ["القاهرة","الجيزة","الإسكندرية","الدقهلية","الشرقية","المنوفية","القليوبية","البحيرة","الغربية","كفر الشيخ","دمياط","بورسعيد","الإسماعيلية","السويس","شمال سيناء","جنوب سيناء","البحر الأحمر","الفيوم","بني سويف","المنيا","أسيوط","سوهاج","قنا","الأقصر","أسوان","الوادي الجديد","مطروح"];
 const NUM_JUNK = /فودافون|فودا|فون|كاش|إنستاباي|انستاباي|انستا|نسخ|باي|فوري|رقم|حساب|instapay/gi;
 const collectingOpen = () => {
   let raw = String((H && H.numbers) || "");
@@ -221,6 +222,14 @@ function studentView(hash) {
           <span class="badge">${H.grade === 1 ? "الصف الأول" : H.grade === 2 ? "الصف الثاني" : "الصف الثالث"} الثانوي</span></div>
         <div class="row between"><div><span class="muted small">الموبايل</span><div class="mono">${esc(H.phone || "")}</div></div>
           <div><span class="muted small">المحافظة</span><div>${esc(H.gov || "—")}</div></div></div>
+      </div>
+      <div class="card col"><h3>المحافظة</h3>
+        <label class="field"><span>اختار محافظتك</span><select class="input" id="acc_gov">
+          <option value="">— اختار —</option>
+          ${GOVS.map((g) => `<option value="${g}"${H.gov === g ? " selected" : ""}>${g}</option>`).join("")}
+        </select></label>
+        <button class="btn btn-primary" onclick="saveGov()">حفظ المحافظة</button>
+        <div id="govmsg"></div>
       </div>
       <div class="card col"><h3>تغيير كلمة المرور</h3>
         <label class="field"><span>كلمة المرور الحالية</span><input class="input" type="password" id="acc_old"></label>
@@ -507,6 +516,16 @@ window.saveNumbers = async () => { try { await call("numbers", { numbers: $("#s_
 window.changeTeacherPass = async () => {
   try { await call("passwd", { old_password: $("#s_old").value, new_password: $("#s_new").value }); toast("تم تغيير كلمة المرور"); $("#smsg").innerHTML = '<div class="okbox">اتغيرت. هتستخدمها في الدخول الجاي.</div>'; }
   catch (e) { $("#smsg").innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+};
+window.saveGov = async () => {
+  try {
+    const g = $("#acc_gov").value;
+    if (!g) { toast("اختار المحافظة الأول"); return; }
+    const r = await call("setgov", { gov: g });
+    H.gov = (r && r.gov) || g;
+    toast("تم حفظ المحافظة");
+    render();
+  } catch (e) { toast(e.message); }
 };
 window.changePass = async () => {
   try { await call("passwd", { old_password: $("#acc_old").value, new_password: $("#acc_new").value }); $("#accmsg").innerHTML = '<div class="okbox">تم تغيير كلمة المرور.</div>'; }
