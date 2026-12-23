@@ -501,18 +501,6 @@ function codesTab() {
         <td class="small">${c.used_name ? esc(c.used_name) + ' <span class="mono muted">' + esc(c.used_phone || "") + '</span>' : "—"}</td></tr>`).join("") || '<tr><td colspan="4" class="center muted">مفيش أكواد لسه</td></tr>'}
     </tbody></table></div>`;
 }
-function studentsTab() {
-  return `<h1>الطلاب</h1><div class="table-wrap"><table><thead><tr><th>الطالب</th><th>الصف</th><th>الموبايل</th><th>ولي الأمر</th><th>إجراءات</th></tr></thead><tbody>
-    ${(H.students || []).map((s) => `<tr><td>${esc(s.name)}${s.online ? ' <span class="badge ok">متصل</span>' : ""}</td><td>${s.grade}</td>
-      <td class="mono small">${esc(s.phone)}</td><td class="mono small">${esc(s.parent || "")}</td>
-      <td><div class="row" style="gap:6px;flex-wrap:wrap">
-        <a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="https://wa.me/2${esc(s.parent)}?text=${encodeURIComponent(s.report || "")}">تقرير واتساب</a>
-        ${s.online ? `<button class="btn btn-outline btn-sm" onclick="kick(${s.id})">خروج إجباري</button>` : ""}
-        <button class="btn btn-outline btn-sm" onclick="setPass(${s.id})">باسورد جديد</button>
-        ${(s.stuck || []).map((x) => `<button class="btn btn-outline btn-sm" onclick="reopen(${s.id},${x.id})">فتح ${esc(x.title)}</button>`).join("")}
-      </div></td></tr>`).join("") || '<tr><td colspan="5" class="center muted">لا يوجد طلاب</td></tr>'}
-  </tbody></table></div>`;
-}
 function contentTab() {
   const grades = [1, 2, 3];
   return `<h1>المحتوى</h1>
@@ -726,13 +714,6 @@ function gradingTab() {
 }
 function essayQuestion(e) {
   try { const q = JSON.parse(e.examq || "[]")[e.qindex]; return q ? q.t : ""; } catch { return ""; }
-}
-function codesTab() {
-  return `<h1>أكواد التفعيل</h1>
-    <div class="card col"><h3>توليد أكواد</h3>
-      <label class="field"><span>الحصة</span><select id="c_lesson">${(H.lessons || []).map((l) => `<option value="${l.id}">${esc(l.title)}</option>`).join("")}</select></label>
-      <label class="field"><span>العدد (حتى 200)</span><input class="input mono" id="c_count" type="number" value="10"></label>
-      <button class="btn btn-primary" onclick="genCodes()">توليد</button><div id="codesOut"></div></div>`;
 }
 function parentsTab() {
   return `<h1>متابعة ولي الأمر</h1><div class="table-wrap"><table><thead><tr><th>الطالب</th><th>ولي الأمر</th><th>التقرير الجاهز</th><th>إجراء</th></tr></thead><tbody>
