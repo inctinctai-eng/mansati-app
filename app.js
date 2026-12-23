@@ -207,33 +207,52 @@ async function loadReview() {
     const r = await call("attempt_review", { attempt: window.REV_ID });
     const a = r.attempt || {};
     const qs = r.questions || [];
-    const got = Math.round((Number(a.mcq || 0) + Number(a.essay_total || 0)) * 100) / 100;
-    box.innerHTML = `<div class="card col" style="gap:8px">
-        <div class="row between wrap"><strong>${esc(a.title || "الامتحان")}</strong>
-          <span class="mono">${got} من ${a.total_marks} (${a.pct}%)</span></div>
-        <div class="muted small">اختياري ${a.mcq} + مقالي ${Math.round(Number(a.essay_total || 0) * 100) / 100}</div>
+    const essayGot = Math.round(Number(a.essay_total || 0) * 100) / 100;
+    const essayMax = Math.round(qs.filter((q) => q.type === "essay").reduce((s2, q) => s2 + Number(q.p || 0), 0) * 100) / 100;
+    const got = Math.round((Number(a.mcq || 0) + essayGot) * 100) / 100;
+    const right = qs.filter((q) => q.type === "mcq" && q.ok).length;
+    const wrong = qs.filter((q) => q.type === "mcq" && !q.ok).length;
+    const edge = (ok) => "border-inline-start:5px solid " + (ok ? "var(--success)" : "var(--error)");
+    const wrap = "padding:12px;border-radius:14px;border:1px solid rgba(127,90,240,.18)";
+    box.innerHTML = `<div class="card col" style="gap:14px">
+      <div class="row between wrap" style="gap:10px">
+        <h3 style="margin:0">${esc(a.title || "الامتحان")}</h3>
+        <span class="badge ${a.pct >= 60 ? "ok" : "err"} mono">${got} من ${a.total_marks} — ${a.pct}%</span>
       </div>
-      <div class="col" style="gap:12px;margin-top:12px">${qs.map((q, i) => {
+      <div class="row wrap" style="gap:8px">
+        <span class="badge ok">${right} اختياري صح</span>
+        <span class="badge err">${wrong} اختياري غلط</span>
+        <span class="badge">مقالي ${essayGot} من ${essayMax}</span>
+      </div>
+      <div class="muted small">ده نفس شكل الامتحان وقت ما حليته. الإجابة الصح بالأخضر، واللي اخترته غلط بالأحمر.</div>
+      <div class="col" style="gap:14px">${qs.map((q, i) => {
         if (q.type === "essay") {
-          return `<div class="card flat col" style="gap:6px">
+          const full = Number(q.got || 0) >= Number(q.p || 0) && q.got !== null && q.got !== undefined;
+          return `<div class="col" style="gap:8px;${wrap};${edge(full)}">
             <div class="row between wrap"><strong>سؤال ${i + 1} — مقالي</strong>
-              <span class="mono">${q.got === null || q.got === undefined ? "بيتصحح" : q.got + " من " + q.p}</span></div>
+              <span class="badge ${full ? "ok" : "warn"}">${q.got === null || q.got === undefined ? "بيتصحح" : q.got + " من " + q.p}</span></div>
             <div style="white-space:pre-wrap;font-weight:600">${esc(q.t)}</div>
             <div class="muted small">إجابتك</div>
             <div class="answer-box" style="white-space:pre-wrap">${esc(q.text || "")}</div>
             ${q.note ? `<div class="small">ملاحظة المدرس: ${esc(q.note)}</div>` : ""}
           </div>`;
         }
-        const cls = q.ok ? "okbox" : "err";
-        return `<div class="card flat col" style="gap:6px">
-          <div class="row between wrap"><strong>سؤال ${i + 1} — اختياري</strong>
-            <span class="badge ${q.ok ? "ok" : "err"}">${q.ok ? "صح +" + q.p : "غلط 0 من " + q.p}</span></div>
+        return `<div class="col" style="gap:8px;${wrap};${edge(q.ok)}">
+          <div class="row between wrap"><strong>سؤال ${i + 1}</strong>
+            <span class="badge ${q.ok ? "ok" : "err"}">${q.ok ? "صح +" + q.p : "غلط — 0 من " + q.p}</span></div>
           <div style="white-space:pre-wrap;font-weight:600">${esc(q.t)}</div>
-          <div class="col" style="gap:4px">${(q.options || []).map((o, k) => `<div class="small ${k === q.correct_index ? "okbox" : (k === q.mine_index ? "err" : "")}" style="padding:4px 8px;border-radius:8px">
-            ${k === q.correct_index ? "✓ " : k === q.mine_index ? "✗ " : "• "}${esc(o)}${k === q.mine_index ? " (اللي اخترته)" : ""}${k === q.correct_index ? " (الصح)" : ""}</div>`).join("")}</div>
-          ${q.explain ? `<div class="small muted" style="white-space:pre-wrap">ليه؟ ${esc(q.explain)}</div>` : ""}
+          <div class="col" style="gap:6px">${(q.options || []).map((o, k) => {
+            const isRight = k === q.correct_index, isMine = k === q.mine_index;
+            const cls = isRight ? "okbox" : isMine ? "err" : "";
+            const mark = isRight ? " — الإجابة الصح" : isMine ? " — اللي اخترته" : "";
+            const lead = isRight ? "✓ " : isMine ? "✗ " : "• ";
+            return `<div class="${cls} small" style="padding:6px 10px;border-radius:10px">${lead}${esc(o)}${mark}</div>`;
+          }).join("")}</div>
+          ${q.explain ? `<div class="muted small" style="white-space:pre-wrap">ليه؟ ${esc(q.explain)}</div>` : ""}
         </div>`;
-      }).join("")}</div>`;
+      }).join("")}</div>
+      <div class="row"><a class="btn btn-outline btn-sm" href="#/results">→ رجوع للنتائج</a></div>
+    </div>`;
   } catch (e) { box.innerHTML = '<div class="err">' + esc(e.message) + "</div>"; }
 }
 async function loadMistakes() {
