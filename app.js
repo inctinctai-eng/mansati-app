@@ -1600,9 +1600,18 @@ function studentGrading(g) {
   const e = items[qi];
   const full = Number(e.points) || 4;
   const pct = Math.round(((qi) / items.length) * 100);
+  const all = gradeGroups();
+  const gi = all.findIndex((x) => x.attempt === Number(g.attempt));
   return `<div class="row between wrap" style="gap:10px">
-      <h1 style="margin:0">${esc(g.student)}</h1>
-      <button class="btn btn-outline btn-sm" onclick="closeStudentGrading()">→ رجوع لقايمة الطلاب</button>
+      <div class="col" style="gap:4px">
+        <h1 style="margin:0">${esc(g.student)}</h1>
+        <span class="muted small">طالب ${gi + 1} من ${all.length}</span>
+      </div>
+      <div class="row wrap" style="gap:8px">
+        <button class="btn btn-outline btn-sm" onclick="gradeStudentStep(-1)">→ الطالب اللي فات</button>
+        <button class="btn btn-outline btn-sm" onclick="gradeStudentStep(1)">الطالب اللي بعده ←</button>
+        <button class="btn btn-outline btn-sm" onclick="closeStudentGrading()">→ رجوع لقايمة الطلاب</button>
+      </div>
     </div>
     <div class="student-divider" style="margin:12px 0"><span>${esc(g.lesson)}</span>
       <span class="muted small">الإجمالي الحالي: <strong class="mono">${g.mcq + g.essayRaw}</strong>${g.tm ? " من " + g.tm : ""} (اختياري ${g.mcq} + مقالي ${g.essayRaw}${g.essayMax ? " من " + g.essayMax : ""})</span></div>
@@ -1623,6 +1632,11 @@ function studentGrading(g) {
         </div>
         <div class="col rubric-box" style="gap:12px">
           <div class="row between"><span class="muted small">درجة السؤال ده</span><span class="muted small">اختياري محسوب: <strong class="mono">${g.mcq}</strong></span></div>
+          <div class="row wrap" style="gap:6px;align-items:center">
+            <span class="muted small">الدرجة النهائية للسؤال</span>
+            <input class="input mono" id="p_${e.id}" type="number" min="0.5" step="0.5" value="${full}" style="max-width:110px">
+            <button class="btn btn-outline btn-sm" onclick="savePoints(${e.id})">تطبيق</button>
+          </div>
           <div class="stepper">
             <button type="button" class="step-btn" onclick="stepMark(${e.id}, -1)">−</button>
             <input class="step-val mono" id="m_${e.id}" type="number" min="0" max="${full}" step="0.5" value="0" oninput="syncMarks(${e.id})">
@@ -1674,12 +1688,39 @@ window.gradePrev = () => {
   window.scrollTo(0, 0);
 };
 window.gradeFinish = async (id) => {
+  const cur = Number(window.GRADE_ATTEMPT);
   const ok = await window.markEssay(id, true);
   if (!ok) return;
   window.GRADE_ATTEMPT = null;
   window.GRADE_Q = 0;
-  toast("خلصت الطالب — رجعت لقايمة الطلاب");
   await reload();
+  const gs = gradeGroups();
+  const nxt = gs.find((x) => Number(x.attempt) > cur) || gs[0] || null;
+  if (nxt) {
+    window.openStudentGrading(nxt.attempt);
+    toast("خلصت الطالب — جاي " + nxt.student);
+  } else {
+    toast("خلصت كل الطلاب اللي بانتظار التصحيح");
+    render();
+  }
+};
+window.gradeStudentStep = (delta) => {
+  const gs = gradeGroups();
+  const i = gs.findIndex((x) => x.attempt === Number(window.GRADE_ATTEMPT));
+  const j = i + delta;
+  if (i < 0) return;
+  if (j < 0 || j >= gs.length) { toast(delta > 0 ? "ده آخر طالب في القايمة" : "ده أول طالب في القايمة"); return; }
+  window.openStudentGrading(gs[j].attempt);
+};
+window.savePoints = async (id) => {
+  const el = document.getElementById("p_" + id);
+  const v = Number(el && el.value);
+  if (!(v > 0)) { toast("اكتب درجة نهائية أكبر من صفر"); return; }
+  try {
+    const r = await call("essay_points", { id, points: v });
+    toast("الدرجة النهائية للسؤال بقت " + r.points);
+    await reload();
+  } catch (e) { toast(e.message); }
 };
 function essayQuestion(e) {
   try { const q = JSON.parse(e.examq || "[]")[e.qindex]; return q ? q.t : ""; } catch { return ""; }

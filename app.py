@@ -235,6 +235,7 @@ PERM_ACTIONS = {
     'plan_add': 'content', 'assistant': 'students', 'remove_assistant': 'students', 'numbers': 'content',
     'logo': 'content', 'course_save': 'content', 'hero_photo': 'content', 'contact_save': 'content', 'contact_del': 'content',
     'answer_question': 'content', 'delete_question': 'content',
+    'essay_points': 'content',
     'pay_methods': 'content',
     'lesson_hide': 'content', 'reopen_lesson': 'students',
     'ai_status': 'content', 'ai_budget': 'content', 'ai_plan': 'content',
@@ -291,7 +292,7 @@ def parse_exam(text):
     return qs
 
 def total_marks(qs):
-    return sum(int(q.get('p', 1)) for q in qs)
+    return int(round(sum(float(q.get('p', 1) or 1) for q in qs)))
 
 GOVS = ('القاهرة', 'الجيزة', 'الإسكندرية', 'الدقهلية', 'الشرقية', 'المنوفية', 'القليوبية', 'البحيرة',
         'الغربية', 'كفر الشيخ', 'دمياط', 'بورسعيد', 'الإسماعيلية', 'السويس', 'شمال سيناء', 'جنوب سيناء',
@@ -548,17 +549,17 @@ def api(c, path, d, u, ip=''):
                 e['essay_done_pct'] = round((done['v'] or 0) / max(1, done['n']))
                 e['essay_graded'] = done['n'] or 0
                 try:
-                    e['essay_max'] = sum(int(x.get('p', 4) or 4) for x in qs if x.get('type') == 'essay')
+                    e['essay_max'] = round(sum(float(x.get('p', 4) or 4) for x in qs if x.get('type') == 'essay'), 2)
                 except Exception:
                     e['essay_max'] = 0
                 raw = 0
                 for row2 in c.execute('select qindex,mark from essays where attempt=? and mark is not null', (e['attempt'],)).fetchall():
                     try:
-                        p2 = int(qs[row2['qindex']].get('p', 4) or 4)
+                        p2 = float(qs[row2['qindex']].get('p', 4) or 4)
                     except Exception:
                         p2 = 4
-                    raw += round((row2['mark'] or 0) / 100 * p2)
-                e['essay_raw'] = raw
+                    raw += (row2['mark'] or 0) / 100 * p2
+                e['essay_raw'] = round(raw, 2)
                 e['pending_left'] = c.execute('select count(*) n from essays where attempt=? and mark is null', (e['attempt'],)).fetchone()['n']
             out['stats'] = {'students': c.execute("select count(*) n from users where role='student'").fetchone()['n'],
                             'pending': c.execute("select count(*) n from pays where status='pending'").fetchone()['n'],
@@ -1092,6 +1093,15 @@ def api(c, path, d, u, ip=''):
     if path == 'exam':
         need(c.execute('select 1 from lessons where id=?', (num('lesson'),)).fetchone() and 1 <= num('pass') <= 100, 'درجة النجاح من 1 إلى 100')
         q = parse_exam(s('text'))
+        prev = c.execute('select q from exams where lesson=?', (num('lesson'),)).fetchone()
+        if prev:
+            try:
+                keep = {x.get('t'): x.get('p') for x in json.loads(prev['q'] or '[]') if x.get('p')}
+            except Exception:
+                keep = {}
+            for x in q:
+                if x.get('t') in keep:
+                    x['p'] = keep[x['t']]
         c.execute('insert or replace into exams(lesson,pass,q,src,minutes,title) values(?,?,?,?,?,?)', (num('lesson'), num('pass'), json.dumps(q, ensure_ascii=False), s('text')[:8000], max(0, min(240, num('minutes') if d.get('minutes') else 0)), s('title')[:120]))
         audit(c, u, 'exam.set', num('lesson'), '%d سؤال' % len(q))
         return {}
@@ -1113,14 +1123,42 @@ def api(c, path, d, u, ip=''):
             qs = json.loads(exam['q']) if exam else []
             got = 0
             for e in c.execute('select qindex,mark from essays where attempt=?', (row['attempt_id'],)).fetchall():
-                p = int(qs[e['qindex']].get('p', 4)) if e['qindex'] < len(qs) else 4
-                got += round((e['mark'] or 0) / 100 * p)
+                p = float(qs[e['qindex']].get('p', 4) or 4) if e['qindex'] < len(qs) else 4
+                got += (e['mark'] or 0) / 100 * p
+            got = round(got, 2)
             tm = row['total_marks'] or 1
             pct = round(100 * (row['mcq'] + got) / tm)
             c.execute('update attempts set pct=?,pending=0,essay_total=? where id=?', (pct, got, row['attempt_id']))
             c.execute('update essays set mark=mark where attempt=?', (row['attempt_id'],))
         audit(c, u, 'essay.mark', num('id'), num('mark'))
         return {'ok': True, 'waiting': left}
+
+    if path == 'essay_points':
+        try:
+            pts = float(d.get('points'))
+        except Exception:
+            pts = -1
+        need(0 < pts <= 1000000, 'الدرجة غير صحيحة')
+        row = c.execute('select id,lesson,qindex from essays where id=?', (num('id'),)).fetchone()
+        need(row, 'الإجابة غير موجودة')
+        ex = c.execute('select q from exams where lesson=?', (row['lesson'],)).fetchone()
+        need(ex, 'الامتحان مش موجود')
+        qs = json.loads(ex['q'] or '[]')
+        need(row['qindex'] < len(qs), 'السؤال مش موجود')
+        qs[row['qindex']]['p'] = int(pts) if float(pts).is_integer() else round(pts, 2)
+        c.execute('update exams set q=? where lesson=?', (json.dumps(qs, ensure_ascii=False), row['lesson']))
+        # مجموع درجات الحصة بيتغير مع درجة السؤال، فبنعيد حسابه لكل محاولاتها
+        tm2 = total_marks(qs)
+        c.execute('update attempts set total_marks=? where lesson=?', (tm2, row['lesson']))
+        for a in c.execute('select id,mcq from attempts where lesson=? and pending=0', (row['lesson'],)).fetchall():
+            got2 = 0
+            for e in c.execute('select qindex,mark from essays where attempt=? and mark is not null', (a['id'],)).fetchall():
+                p2 = float(qs[e['qindex']].get('p', 4) or 4) if e['qindex'] < len(qs) else 4
+                got2 += (e['mark'] or 0) / 100 * p2
+            got2 = round(got2, 2)
+            c.execute('update attempts set pct=?,essay_total=? where id=?', (round(100 * (a['mcq'] + got2) / max(1, tm2)), got2, a['id']))
+        audit(c, u, 'essay.points', num('id'), qs[row['qindex']]['p'])
+        return {'ok': True, 'points': qs[row['qindex']]['p'], 'total': tm2}
 
     if path == 'parent_sent':
         need(c.execute("select 1 from users where id=? and role='student'", (num('student'),)).fetchone(), 'الطالب غير موجود')
