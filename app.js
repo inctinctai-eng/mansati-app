@@ -1039,12 +1039,14 @@ function aiTab() {
           : `<div class="muted small">لسه مفيش أي استدعاء للـAPI بالمفتاح ده، فالأرقام اللي تحت تقديرية (باقة مختارة يدويًا) ومش قراءة حقيقية من Claude.</div>
              <div class="muted small">مستخدم ${Number(ai.used).toLocaleString("en-US")} من ${Number(ai.budget).toLocaleString("en-US")} توكن (${ai.pct}%).</div>
              <div class="progress"><span style="width:${Math.min(100, ai.pct)}%;background:${ai.warn ? "#DC2626" : "var(--teal)"}"></span></div>`}
-      <details style="margin-top:8px"><summary class="muted small">إعداد احتياطي (لو مفيش قراءة من Claude)</summary>
-        <div class="row wrap" style="gap:8px;margin-top:8px">
-          ${[["free", "مجانية"], ["pro", "Pro"], ["custom", "مخصص"]].map(([k, l]) => `<button class="btn ${((ai.plan || "free") === k) ? "btn-primary" : "btn-outline"} btn-sm" onclick="setPlan('${k}')">${l}</button>`).join("")}
-        </div>
-        <div class="row" style="gap:8px;margin-top:8px"><input class="input mono" id="ai_budget" inputmode="numeric" value="${Number(ai.budget)}"><button class="btn btn-outline btn-sm" onclick="saveBudget()">حفظ الحد</button></div>
-      </details></div>
+      </div>
+    <div class="card col"><h3>باقة المفتاح</h3>
+      <p class="muted small">اختار باقة المفتاح (مجانية / Pro / مخصص). الإعداد ده بيتسجل مع المفتاح، والأرقام المعروضة فوق بتيجي من Claude نفسه مش منه.</p>
+      <div class="row wrap" style="gap:8px">
+        ${[["free", "مجانية"], ["pro", "Pro"], ["custom", "مخصص"]].map(([k, l]) => `<button class="btn ${((ai.plan || "free") === k) ? "btn-primary" : "btn-outline"} btn-sm" onclick="setPlan('${k}')">${l}</button>`).join("")}
+      </div>
+      <div class="row" style="gap:8px"><input class="input mono" id="ai_budget" inputmode="numeric" value="${Number(ai.budget)}"><button class="btn btn-outline btn-sm" onclick="saveBudget()">حفظ رقم مخصص</button></div>
+      <p class="muted small">الرقم المخصص بيتستخدم كمرجع لحد أول استدعاء فعلي للـAPI.</p></div>
     <div class="card col"><h3>المحادثة</h3>
       <div id="chatLog" class="col" style="gap:8px"></div>
       <textarea id="chatText" rows="3" placeholder="مثال: ضيف حصة للصف الثالث بعنوان كذا، أو اقبل الدفع لرقم 01012345678"></textarea>
