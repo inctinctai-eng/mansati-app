@@ -91,7 +91,7 @@ function publicView() {
         <h1>${esc(teacher)}</h1>
         <p class="hero-tag">${esc(P.tagline || "")}</p>
         <p class="muted">${esc(P.sub || "")}</p>
-        <a class="btn btn-primary" style="align-self:flex-start;padding-inline:26px" href="#signup" onclick="document.getElementById('signup').scrollIntoView({behavior:'smooth'});return false;">سجل وخد أول خطوة</a>
+        <button class="btn btn-primary" style="align-self:flex-start;padding-inline:26px" onclick="startSignup()">سجل وخد أول خطوة</button>
       </div>
       ${P.photo
         ? `<div class="hero-photo"><img src="${esc(P.photo)}" alt="${esc(teacher)}"></div>`
@@ -131,6 +131,11 @@ window.showSignup = () => {
     <label class="field"><span>كلمة المرور</span><input class="input" id="r_password" type="password"></label>
     <button class="btn btn-primary btn-block" onclick="doRegister()">إنشاء الحساب</button></div>`;
   gradePick();
+};
+window.startSignup = () => {
+  showSignup();
+  const s = document.getElementById("signup");
+  if (s) s.scrollIntoView({ behavior: "smooth", block: "start" });
 };
 window.gradePick = () => {
   const g = Number(($("#r_grade") || {}).value || 0);
