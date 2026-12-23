@@ -524,7 +524,7 @@ window.saveGov = async () => {
     const r = await call("setgov", { gov: g });
     H.gov = (r && r.gov) || g;
     toast("تم حفظ المحافظة");
-    render();
+    await reload();
   } catch (e) { toast(e.message); }
 };
 window.changePass = async () => {
